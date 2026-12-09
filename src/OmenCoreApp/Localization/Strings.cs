@@ -3,35 +3,26 @@ using System.Resources;
 
 namespace OmenCore.Localization
 {
-    /// <summary>
-    /// Typed access to <c>Localization/Strings.resx</c> and its satellite catalogs (roadmap WP-32).
-    ///
-    /// Written by hand rather than generated: the SDK only produces a designer class when Visual
-    /// Studio's custom tool runs, so a CLI build (which is what CI is) would otherwise leave the
-    /// class missing. Each property is one line, and <c>StringsResourceTests</c> fails if a key in
-    /// the .resx has no property here or the other way round - that test is what replaces the
-    /// generator's guarantee.
-    ///
-    /// A missing key returns its own name instead of throwing or rendering nothing: the user sees
-    /// something obviously unfinished on that one label, and the app still starts. The parity test
-    /// means that should never reach a release.
-    /// </summary>
-    public static class Strings
+    public static partial class Strings
     {
         private static readonly ResourceManager Resources =
             new(typeof(Strings).FullName!, typeof(Strings).Assembly);
 
-        private static string Get(string key) =>
+        public static string Get(string key) =>
             Resources.GetString(key, CultureInfo.CurrentUICulture) ?? key;
 
-        // Window chrome
+        public static string Format(string key, params object?[] args) =>
+            string.Format(CultureInfo.InvariantCulture, Get(key), args);
+
+        public static bool IsChineseUi() =>
+            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", System.StringComparison.OrdinalIgnoreCase);
+
+        // Core catalog keys
         public static string WindowTitle => Get(nameof(WindowTitle));
         public static string WindowMinimize => Get(nameof(WindowMinimize));
         public static string WindowMaximize => Get(nameof(WindowMaximize));
         public static string WindowRestore => Get(nameof(WindowRestore));
         public static string WindowClose => Get(nameof(WindowClose));
-
-        // Navigation rail
         public static string NavGeneral => Get(nameof(NavGeneral));
         public static string NavCustom => Get(nameof(NavCustom));
         public static string NavTuning => Get(nameof(NavTuning));
@@ -43,8 +34,6 @@ namespace OmenCore.Localization
         public static string NavRgb => Get(nameof(NavRgb));
         public static string NavSettings => Get(nameof(NavSettings));
         public static string NavGames => Get(nameof(NavGames));
-
-        // Settings page: window behaviour
         public static string SettingsWindowBehaviour => Get(nameof(SettingsWindowBehaviour));
         public static string SettingsStartWithWindows => Get(nameof(SettingsStartWithWindows));
         public static string SettingsStartWithWindowsHelp => Get(nameof(SettingsStartWithWindowsHelp));
@@ -66,8 +55,6 @@ namespace OmenCore.Localization
         public static string SettingsStayOnTopHelp => Get(nameof(SettingsStayOnTopHelp));
         public static string SettingsTopmostBadge => Get(nameof(SettingsTopmostBadge));
         public static string SettingsActiveBadge => Get(nameof(SettingsActiveBadge));
-
-        // Settings page: tray and interface
         public static string SettingsTrayAndUi => Get(nameof(SettingsTrayAndUi));
         public static string SettingsDisplayScale => Get(nameof(SettingsDisplayScale));
         public static string SettingsDisplayScaleHelp => Get(nameof(SettingsDisplayScaleHelp));

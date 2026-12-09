@@ -5,6 +5,7 @@ using System.Windows.Input;
 using OmenCore.Hardware;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -45,7 +46,7 @@ namespace OmenCore.ViewModels
 
         public ICommand RunComparisonCommand { get; }
 
-        public string RunButtonLabel => IsRunning ? "Checking..." : "Check Temperature Sources";
+        public string RunButtonLabel => IsRunning ? Strings.CsVmTools_TemperatureSourceDiagnostics_Checking : "Check Temperature Sources";
 
         public TemperatureSourceDiagnosticsViewModel(ICpuTemperatureSourceComparer? comparer, LoggingService logging)
         {
@@ -102,27 +103,27 @@ namespace OmenCore.ViewModels
             var sb = new StringBuilder();
 
             sb.AppendLine(comparison.AvailableSourceCount == 0
-                ? "No CPU temperature source responded."
-                : $"{comparison.AvailableSourceCount} source(s) responded.");
+                ? Strings.CsVmTools_TemperatureSourceDiagnostics_NoSource
+                : Strings.Format(nameof(Strings.CsVmTools_TemperatureSourceDiagnostics_SourcesResponded), comparison.AvailableSourceCount));
 
             sb.AppendLine(comparison.WmiBiosTempC.HasValue
                 ? $"WMI BIOS: {comparison.WmiBiosTempC.Value:F1}°C"
-                : "WMI BIOS: unavailable");
+                : Strings.CsVmTools_TemperatureSourceDiagnostics_WmiUnavailable);
 
             sb.AppendLine(comparison.AcpiTempC.HasValue
-                ? $"ACPI Thermal Zone ({comparison.AcpiZoneName}): {comparison.AcpiTempC.Value:F1}°C"
-                : "ACPI Thermal Zone: unavailable");
+                ? Strings.Format(nameof(Strings.CsVmTools_TemperatureSourceDiagnostics_AcpiReading), comparison.AcpiZoneName, comparison.AcpiTempC.Value)
+                : Strings.CsVmTools_TemperatureSourceDiagnostics_AcpiUnavailable);
 
             sb.AppendLine(comparison.LhmTempC.HasValue
                 ? $"LibreHardwareMonitor: {comparison.LhmTempC.Value:F1}°C"
-                : "LibreHardwareMonitor: unavailable");
+                : Strings.CsVmTools_TemperatureSourceDiagnostics_LhmUnavailable);
 
-            sb.AppendLine($"Currently trusted: {comparison.CurrentAuthoritySource}" +
+            sb.AppendLine(Strings.Format(nameof(Strings.CsVmTools_TemperatureSourceDiagnostics_TrustedSource), comparison.CurrentAuthoritySource) +
                 (string.IsNullOrEmpty(comparison.CurrentAuthorityReason) ? "" : $" ({comparison.CurrentAuthorityReason})"));
 
             sb.Append(comparison.SourcesDisagreeMaterially
                 ? $"⚠ Sources disagree by more than {CpuTemperatureSourceComparison.DisagreementThresholdC:F0}°C — the trusted reading may not be the right one for this board."
-                : "✓ Available sources agree within a plausible margin.");
+                : Strings.CsVmTools_TemperatureSourceDiagnostics_SourcesAgree);
 
             return sb.ToString();
         }

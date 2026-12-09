@@ -8,6 +8,7 @@ using System.Windows.Input;
 using OmenCore.Hardware;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -142,9 +143,7 @@ namespace OmenCore.ViewModels
                 var state = _keyboard?.GetDynamicLightingState();
                 if (state == null || !state.WillRepaintWhenReleased) return string.Empty;
 
-                return "Windows Dynamic Lighting is switched on for this keyboard. Your colours will " +
-                       "look right while OmenCore is open, and Windows will repaint the keyboard as " +
-                       "soon as it closes. Turn Dynamic Lighting off for this device to keep them.";
+                return Strings.CsVmTools_KeyboardMap_WindowsLightingWarning;
             }
         }
 
@@ -379,7 +378,7 @@ namespace OmenCore.ViewModels
 
             if (targets.Count == 0)
             {
-                Status = "Nothing selected. Click keys, or drag a box across them.";
+                Status = Strings.CsVmTools_KeyboardMap_NothingSelected;
                 return;
             }
 
@@ -393,14 +392,13 @@ namespace OmenCore.ViewModels
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(SelectionBrightness));
             OnPropertyChanged(nameof(BrightnessHint));
-            Status = $"Painted {targets.Count} key(s) {BrushColorHex}. " +
-                     "Keep going, then Apply to send the whole map to the keyboard.";
+            Status = Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_Painted), targets.Count, BrushColorHex);
         }
 
         private void ClearAllColors()
         {
             foreach (var key in Keys) key.ColorHex = "#000000";
-            Status = "All keys set to black. Apply to send it.";
+            Status = Strings.CsVmTools_KeyboardMap_Cleared;
         }
 
         private async Task ApplyAsync()
@@ -474,7 +472,7 @@ namespace OmenCore.ViewModels
             // slider sitting at 20 while the keyboard blazes is exactly the silent no-op this fix
             // was for. Say it happened rather than leaving the user to infer it from the light.
             if (!brightnessOk && Brightness < 100)
-                Status += $" Brightness {Brightness} was NOT applied - this keyboard's backend has no brightness lever.";
+                Status += Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_BrightnessUnavailable), Brightness);
 
             _logging.Info($"[KeyboardMap] Apply: {leds.Count} LEDs ledsOk={ledsOk}, " +
                           $"{colors.Count} keys keysOk={keysOk}, bar={anyBar} barOk={barOk}, " +
@@ -570,8 +568,7 @@ namespace OmenCore.ViewModels
                     _configService?.Config?.KeyboardLighting?.PerKeyBrightness ?? 100, 0, 100);
 
                 if (restored > 0)
-                    Status = $"Restored the last picture ({restored} cells). " +
-                             "Apply to send it to the keyboard.";
+                    Status = Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_RestoredMap), restored);
 
                 _logging.Info($"[KeyboardMap] Restored {restored} of {saved.Count} saved cells");
             }
@@ -613,8 +610,7 @@ namespace OmenCore.ViewModels
             {
                 // Not fatal: the banner already says what to do, this only saves them the clicks.
                 _logging.Warn($"[KeyboardMap] Could not open the Dynamic Lighting settings page: {ex.Message}");
-                Status = "Could not open Settings. It is under " +
-                         "Settings > Personalisation > Dynamic Lighting.";
+                Status = Strings.CsVmTools_KeyboardMap_CannotOpenSettings;
             }
         }
 
@@ -634,10 +630,8 @@ namespace OmenCore.ViewModels
             bool flashed = await _keyboard.StoreDeviceLightingToFlashAsync();
 
             Status = flashed
-                ? "Saved to the keyboard. This picture now survives a power cycle, and shows with " +
-                  "OmenCore closed."
-                : "Applied, but the keyboard refused the save-to-flash — the picture is showing now " +
-                  "and will not survive a power cycle.";
+                ? Strings.CsVmTools_KeyboardMap_SavedToKeyboard
+                : Strings.CsVmTools_KeyboardMap_FlashRejected;
 
             // Not a claim that the colours are right: the flash write is acknowledged over the same
             // interface that cannot read a colour back. It says the MCU took the store command.
@@ -653,7 +647,7 @@ namespace OmenCore.ViewModels
             var map = _keyboard?.GetMeasuredKeyMap() ?? Array.Empty<HidLampArray.LampInfo>();
             if (map.Count == 0)
             {
-                Status = "No measured key map on this machine.";
+                Status = Strings.CsVmTools_KeyboardMap_NoMeasuredKeyMap;
                 return;
             }
 
@@ -742,8 +736,8 @@ namespace OmenCore.ViewModels
             AddLightBarZones(keySize);
 
             Status = HasLightBar
-                ? $"{keyCount} keys and 4 light bar zones. Click to select, or drag a box. Hold Ctrl to add."
-                : $"{keyCount} keys. Click to select, or drag a box. Hold Ctrl to add.";
+                ? Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_KeysWithBar), keyCount)
+                : Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_Keys), keyCount);
 
             _logging.Info($"[KeyboardMap] Loaded {keyCount} keys from the measured lamp map" +
                           (HasLightBar ? ", plus 4 light bar zones" : string.Empty));
@@ -823,11 +817,11 @@ namespace OmenCore.ViewModels
 
             string verified = layout.Verified
                 ? string.Empty
-                : " This layout has not been confirmed on hardware.";
+                : Strings.CsVmTools_KeyboardMap_Unverified;
 
-            Status = $"{ledCells} LEDs across {layout.Keys.Count} keys ({layout.Id})" +
-                     (HasLightBar ? " and 4 light bar zones." : ".") +
-                     " Click to select, or drag a box. Hold Ctrl to add." + verified;
+            Status = Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_LedLayout), ledCells, layout.Keys.Count, layout.Id) +
+                     (HasLightBar ? Strings.CsVmTools_KeyboardMap_AndBarZones : ".") +
+                     Strings.CsVmTools_KeyboardMap_KeySelectionHint + verified;
 
             _logging.Info($"[KeyboardMap] Loaded {ledCells} LED cells from layout {layout.Id} " +
                           $"({layout.Keys.Count} keys, verified={layout.Verified})" +
@@ -1005,7 +999,7 @@ namespace OmenCore.ViewModels
                 {
                     IsLightBar = true,
                     ZoneIndex = zone,
-                    Label = $"Bar {zone + 1}",
+                    Label = Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_BarLabel), zone + 1),
                     X = zone * (zoneWidth + gap),
                     Y = top,
                     Width = zoneWidth,
@@ -1180,23 +1174,23 @@ namespace OmenCore.ViewModels
             get
             {
                 if (IsLightBar)
-                    return $"Light bar zone {ZoneIndex + 1} of 4, left to right";
+                    return Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_BarTooltip), ZoneIndex + 1);
 
                 if (IsLed)
                 {
                     // The map position is the useful half of this: it is what the probe's
                     // --positions takes, so a cell in the editor and a cell on the command line
                     // are the same thing and can be checked against each other.
-                    string which = LedCount > 1 ? $", LED {LedOrdinal} of {LedCount}" : string.Empty;
-                    return $"{HpKeyName}{which} — colour map position {LedPositions[0]}";
+                    string which = LedCount > 1 ? Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_LedOrdinal), LedOrdinal, LedCount) : string.Empty;
+                    return Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_LedTooltip), HpKeyName, which, LedPositions[0]);
                 }
 
                 string lamps = LampIds.Count == 1
-                    ? $"lamp {LampIds[0]}"
-                    : $"lamps {string.Join(", ", LampIds)}";
+                    ? Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_Lamp), LampIds[0])
+                    : Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_Lamps), string.Join(", ", LampIds));
 
                 return KeyUsage == 0
-                    ? $"{lamps} — no key bound"
+                    ? Strings.Format(nameof(Strings.CsVmTools_KeyboardMap_UnboundLamp), lamps)
                     : $"{lamps} — usage 0x{KeyUsage:X2}{(Label == "·" ? " (unnamed)" : $" ({Label})")}";
             }
         }

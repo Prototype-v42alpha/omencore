@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -35,6 +36,7 @@ namespace OmenCore.ViewModels
         private double _updateDownloadProgress;
         private string _updateDownloadStatus = string.Empty;
         private bool _updateInstallBlocked;
+        private const string LatestVersionMessage = "You are running the latest version.";
         private string _appVersionLabel = "v0.0.0";
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -96,7 +98,7 @@ namespace OmenCore.ViewModels
 
         public string UpdateBannerMessage
         {
-            get => _updateBannerMessage;
+            get => _updateBannerMessage == LatestVersionMessage ? Strings.CsVmCore_UpdateLatest : _updateBannerMessage;
             private set
             {
                 if (_updateBannerMessage != value)
@@ -157,7 +159,7 @@ namespace OmenCore.ViewModels
                 if (showStatus)
                 {
                     UpdateBannerVisible = true;
-                    UpdateBannerMessage = "Checking for updates...";
+                    UpdateBannerMessage = Strings.CsVmCore_UpdateChecking;
                 }
 
                 var result = await _autoUpdateService.CheckForUpdatesAsync();
@@ -180,7 +182,7 @@ namespace OmenCore.ViewModels
 
                     _availableUpdate = result.LatestVersion;
                     _updateInstallBlocked = false;
-                    UpdateBannerMessage = $"Update available: v{_availableUpdate.VersionString} (Current {AppVersionLabel})";
+                    UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateAvailable), _availableUpdate.VersionString, AppVersionLabel);
                     UpdateBannerVisible = true;
                 }
                 else
@@ -189,7 +191,7 @@ namespace OmenCore.ViewModels
                     _updateInstallBlocked = false;
                     if (showStatus)
                     {
-                        UpdateBannerMessage = "You are running the latest version.";
+                        UpdateBannerMessage = LatestVersionMessage;
                         UpdateBannerVisible = true;
                         // Auto-hide after 3 seconds
                         _ = AutoHideLatestVersionBannerAsync();
@@ -216,7 +218,7 @@ namespace OmenCore.ViewModels
             try
             {
                 await Task.Delay(3000);
-                if (UpdateBannerMessage == "You are running the latest version.")
+                if (_updateBannerMessage == LatestVersionMessage)
                 {
                     UpdateBannerVisible = false;
                     UpdateBannerMessage = string.Empty;
@@ -239,8 +241,8 @@ namespace OmenCore.ViewModels
             {
                 UpdateDownloadInProgress = true;
                 UpdateDownloadProgress = 0;
-                UpdateBannerMessage = $"Downloading v{_availableUpdate.VersionString} ({_availableUpdate.FileSizeFormatted})";
-                UpdateDownloadStatus = "Initializing download...";
+                UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateDownloading), _availableUpdate.VersionString, _availableUpdate.FileSizeFormatted);
+                UpdateDownloadStatus = Strings.CsVmCore_UpdateDownloadInitializing;
 
                 _logging.Info($"Starting update download: v{_availableUpdate.VersionString}");
 
@@ -250,17 +252,17 @@ namespace OmenCore.ViewModels
                 {
                     var hashMissing = string.IsNullOrWhiteSpace(_availableUpdate?.Sha256Hash);
                     UpdateBannerMessage = hashMissing
-                        ? "Update requires manual download (missing SHA256 in release notes)."
-                        : "Download failed. Check Release Notes for manual download.";
-                    UpdateDownloadStatus = hashMissing ? "Install blocked until SHA256 is provided" : "Download failed";
+                        ? Strings.CsVmCore_UpdateManualRequired
+                        : Strings.CsVmCore_UpdateDownloadFailedManual;
+                    UpdateDownloadStatus = hashMissing ? Strings.CsVmCore_UpdateHashRequired : Strings.CsVmCore_UpdateDownloadFailed;
                     _updateInstallBlocked = hashMissing;
                     _logging.Warn("Update download unavailable; missing hash or download error");
                     RefreshUpdateCommands();
                     return;
                 }
 
-                UpdateBannerMessage = "Installing update...";
-                UpdateDownloadStatus = "Launching installer...";
+                UpdateBannerMessage = Strings.CsVmCore_UpdateInstalling;
+                UpdateDownloadStatus = Strings.CsVmCore_UpdateInstallerLaunching;
 
                 _logging.Info($"Installing update from {System.IO.Path.GetFileName(installerPath)}");
 
@@ -269,7 +271,7 @@ namespace OmenCore.ViewModels
                 if (!installResult.Success)
                 {
                     UpdateBannerMessage = installResult.Message;
-                    UpdateDownloadStatus = "Installation failed";
+                    UpdateDownloadStatus = Strings.CsVmCore_UpdateInstallFailed;
                     _logging.ErrorWithContext(
                         component: "UpdateViewModel",
                         operation: "InstallUpdateAsync",
@@ -287,8 +289,8 @@ namespace OmenCore.ViewModels
                     operation: "InstallUpdateAsync.Security",
                     message: "Update security verification failed",
                     ex: ex);
-                UpdateBannerMessage = "Security verification failed";
-                UpdateDownloadStatus = "Hash verification failed - update rejected for security";
+                UpdateBannerMessage = Strings.CsVmCore_UpdateVerificationFailed;
+                UpdateDownloadStatus = Strings.CsVmCore_UpdateHashMismatch;
             }
             catch (Exception ex)
             {
@@ -297,8 +299,8 @@ namespace OmenCore.ViewModels
                     operation: "InstallUpdateAsync",
                     message: "Update installation failed",
                     ex: ex);
-                UpdateBannerMessage = $"Update failed: {ex.Message}";
-                UpdateDownloadStatus = "Error occurred";
+                UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateFailedDetail), ex.Message);
+                UpdateDownloadStatus = Strings.CsVmCore_UpdateError;
             }
             finally
             {
@@ -313,7 +315,7 @@ namespace OmenCore.ViewModels
             Application.Current?.Dispatcher?.BeginInvoke(() =>
             {
                 UpdateDownloadProgress = progress.ProgressPercent;
-                UpdateDownloadStatus = $"{progress.ProgressPercent:F1}% • {progress.DownloadSpeedMbps:F2} MB/s • {FormatTimeSpan(progress.EstimatedTimeRemaining)} remaining";
+                UpdateDownloadStatus = Strings.Format(nameof(Strings.CsVmCore_UpdateDownloadProgress), progress.ProgressPercent, progress.DownloadSpeedMbps, FormatTimeSpan(progress.EstimatedTimeRemaining));
             });
         }
 
@@ -326,7 +328,7 @@ namespace OmenCore.ViewModels
                     _availableUpdate = result.LatestVersion;
                     _updateInstallBlocked = false;
                     UpdateBannerVisible = true;
-                    UpdateBannerMessage = $"v{result.LatestVersion.VersionString} is now available";
+                    UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateVersionAvailable), result.LatestVersion.VersionString);
                     _logging.Info($"Background check found update: v{result.LatestVersion.VersionString}");
                     RefreshUpdateCommands();
                 }

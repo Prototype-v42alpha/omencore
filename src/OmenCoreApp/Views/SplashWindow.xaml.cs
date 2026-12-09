@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Media.Animation;
 using OmenCore.Services;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -102,7 +103,7 @@ namespace OmenCore.Views
         
         private void OnCompleted(object? sender, StartupCompletedEventArgs e)
         {
-            UpdateProgress(100, "Ready!");
+            UpdateProgress(100, Strings.CsTray_SplashReady);
         }
         
         protected override void OnClosed(EventArgs e)

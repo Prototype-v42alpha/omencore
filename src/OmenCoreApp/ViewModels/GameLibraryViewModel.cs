@@ -11,6 +11,7 @@ using Microsoft.Win32;
 using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -91,7 +92,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string ScanStatusText => IsScanning ? "Scanning game libraries..." : $"{FilteredGames.Count} games found";
+        public string ScanStatusText => IsScanning ? Strings.CsVmTools_GameLibrary_Scanning : Strings.Format(nameof(Strings.CsVmTools_GameLibrary_GamesFound), FilteredGames.Count);
 
         public string SearchFilter
         {
@@ -234,8 +235,8 @@ namespace OmenCore.ViewModels
             {
                 var dialog = new OpenFileDialog
                 {
-                    Title = "Select game executable",
-                    Filter = "Executable Files (*.exe)|*.exe|All Files (*.*)|*.*",
+                    Title = Strings.CsVmTools_GameLibrary_SelectExecutable,
+                    Filter = Strings.CsVmTools_GameLibrary_ExecutableFilter,
                     Multiselect = true,
                     CheckFileExists = true
                 };
@@ -524,7 +525,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string ProfileStatusText => HasProfile ? $"Profile: {ProfileName}" : "No profile";
+        public string ProfileStatusText => HasProfile ? Strings.Format(nameof(Strings.CsVmTools_GameLibrary_Profile), ProfileName) : Strings.CsVmTools_GameLibrary_NoProfile;
         public string ProfileStatusIcon => HasProfile ? "✓" : "○";
 
         public string PlatformIcon => Platform switch

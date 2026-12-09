@@ -14,6 +14,7 @@ using OmenCore.Razer;
 using OmenCore.Services;
 using OmenCore.Utils;
 using OmenCore.Views;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -92,7 +93,7 @@ namespace OmenCore.ViewModels
 
         // RGB sync trust signals
         private string _lastRgbSyncSummary = "Ready to sync";
-        private string _lastRgbSyncDetail = "No sync has run this session.";
+        private string _lastRgbSyncDetail = Strings.CsVmTools_Lighting_NoSyncInSession;
         private System.Windows.Media.SolidColorBrush _lastRgbSyncBrush =
             new(System.Windows.Media.Color.FromRgb(0x75, 0x75, 0x75));
         private string _keyboardRestoreStatusText = "Ready to restore saved keyboard colors.";
@@ -111,7 +112,7 @@ namespace OmenCore.ViewModels
         private const string RgbObservationNotRecorded = "Not recorded";
         private const string RgbObservationProbeColorHex = "#00FF66";
         private string _selectedObservedRgbSurface = RgbObservationNotRecorded;
-        private string _rgbSurfaceObservationStatusText = "No RGB surface observation recorded.";
+        private string _rgbSurfaceObservationStatusText = Strings.CsVmTools_Lighting_NoRgbObservation;
 
         public ReadOnlyObservableCollection<CorsairDevice> CorsairDevices => _corsairService?.Devices ?? _emptyCorsairDevices;
         public ReadOnlyObservableCollection<LogitechDevice> LogitechDevices => _logitechService?.Devices ?? _emptyLogitechDevices;
@@ -149,9 +150,7 @@ namespace OmenCore.ViewModels
             if (isPerKey || state == null || !state.DeviceFound || !state.WillRepaintWhenReleased)
                 return string.Empty;
 
-            return "Windows Dynamic Lighting is controlling this keyboard. Windows repaints it on its own " +
-                   "schedule, so colours set here may not appear or may revert. Turn Dynamic Lighting off " +
-                   "for the HP keyboard (or \"Use Dynamic Lighting on my devices\") to let OmenCore keep them.";
+            return Strings.CsVmTools_Lighting_WindowsLightingWarning;
         }
 
         private void OpenDynamicLightingSettings()
@@ -277,8 +276,8 @@ namespace OmenCore.ViewModels
         }
 
         public string AudioReactiveLevelText => _audioReactiveRgbService == null
-            ? "Audio capture unavailable"
-            : $"Level: {Math.Round(_audioReactiveRgbService.CurrentLevel * 100)}%";
+            ? Strings.CsVmTools_Lighting_AudioUnavailable
+            : Strings.Format(nameof(Strings.CsVmTools_Lighting_AudioLevel), Math.Round(_audioReactiveRgbService.CurrentLevel * 100));
         
         /// <summary>
         /// Whether scene service is available.
@@ -303,7 +302,7 @@ namespace OmenCore.ViewModels
         /// <summary>
         /// Current scene name for display.
         /// </summary>
-        public string CurrentSceneName => _sceneService?.CurrentScene?.Name ?? "None";
+        public string CurrentSceneName => _sceneService?.CurrentScene?.Name ?? Strings.CsVmTools_Lighting_NoScene;
         
         /// <summary>
         /// Current ambient color hex value.
@@ -414,13 +413,13 @@ namespace OmenCore.ViewModels
             };
 
         public System.Windows.Media.SolidColorBrush CorsairStatusBrush => StatusToBrush(GetProviderStatus("corsair"));
-        public string CorsairStatusDetail => _rgbManager?.GetProvider("corsair")?.StatusDetail ?? "Corsair iCUE not configured";
+        public string CorsairStatusDetail => _rgbManager?.GetProvider("corsair")?.StatusDetail ?? Strings.CsVmTools_Lighting_CorsairUnconfigured;
 
         public System.Windows.Media.SolidColorBrush LogitechStatusBrush => StatusToBrush(GetProviderStatus("logitech"));
-        public string LogitechStatusDetail => _rgbManager?.GetProvider("logitech")?.StatusDetail ?? "Logitech G HUB not configured";
+        public string LogitechStatusDetail => _rgbManager?.GetProvider("logitech")?.StatusDetail ?? Strings.CsVmTools_Lighting_LogitechUnconfigured;
 
         public System.Windows.Media.SolidColorBrush RazerStatusBrush => StatusToBrush(GetProviderStatus("razer"));
-        public string RazerStatusDetail => _rgbManager?.GetProvider("razer")?.StatusDetail ?? "Razer Synapse not configured";
+        public string RazerStatusDetail => _rgbManager?.GetProvider("razer")?.StatusDetail ?? Strings.CsVmTools_Lighting_RazerUnconfigured;
 
         /// <summary>
         /// Human-readable summary of which RGB backends are currently in control.
@@ -434,11 +433,11 @@ namespace OmenCore.ViewModels
 
                 if (IsKeyboardLightingAvailable && _keyboardLightingService != null)
                 {
-                    parts.Add($"HP Keyboard ({_keyboardLightingService.BackendType})");
+                    parts.Add(Strings.Format(nameof(Strings.CsVmTools_Lighting_HpKeyboardBackend), _keyboardLightingService.BackendType));
                 }
                 else if (_keyboardLightingService?.IsPerKeyCapableHardware == true)
                 {
-                    parts.Add("HP Keyboard (unavailable)");
+                    parts.Add(Strings.CsVmTools_Lighting_HpKeyboardUnavailable);
                 }
 
                 var providers = _rgbManager?.AvailableProviders
@@ -449,7 +448,12 @@ namespace OmenCore.ViewModels
                 {
                     foreach (var p in providers)
                     {
-                        var deviceInfo = p.DeviceCount > 0 ? $"{p.DeviceCount} device{(p.DeviceCount == 1 ? "" : "s")}" : "no devices";
+                        var deviceInfo = p.DeviceCount switch
+                        {
+                            0 => Strings.CsVmTools_Lighting_NoDevices,
+                            1 => Strings.CsVmTools_Lighting_OneDevice,
+                            _ => Strings.Format(nameof(Strings.CsVmTools_Lighting_MultipleDevices), p.DeviceCount)
+                        };
                         parts.Add($"{p.ProviderName} ({deviceInfo})");
                     }
                 }
@@ -474,9 +478,9 @@ namespace OmenCore.ViewModels
 
         public string RgbOwnershipVisualLabel => RgbOwnershipVisualState switch
         {
-            "overwritten" => "Overwritten risk",
-            "degraded" => "Degraded",
-            _ => "Confirmed"
+            "overwritten" => Strings.CsVmTools_Lighting_OverwriteRisk,
+            "degraded" => Strings.CsVmTools_Lighting_Degraded,
+            _ => Strings.CsVmTools_Lighting_Confirmed
         };
 
         /// <summary>
@@ -499,7 +503,7 @@ namespace OmenCore.ViewModels
                 var conflict = DetectRgbConflictProcess();
                 return conflict == null
                     ? string.Empty
-                    : $"{conflict} is running and may override OmenCore keyboard lighting. Close it to allow OmenCore full control.";
+                    : Strings.Format(nameof(Strings.CsVmTools_Lighting_ConflictWarning), conflict);
             }
         }
 
@@ -541,8 +545,8 @@ namespace OmenCore.ViewModels
 
         public string RgbSyncParticipantSummary =>
             ActiveRgbTargetCount == 1
-                ? "1 active lighting target"
-                : $"{ActiveRgbTargetCount} active lighting targets";
+                ? Strings.CsVmTools_Lighting_OneActiveTarget
+                : Strings.Format(nameof(Strings.CsVmTools_Lighting_ActiveTargets), ActiveRgbTargetCount);
 
         public string LastRgbSyncSummary
         {
@@ -589,9 +593,9 @@ namespace OmenCore.ViewModels
 
         public string LastRgbSyncVisualLabel => LastRgbSyncVisualState switch
         {
-            "blocked" => "Blocked",
-            "degraded" => "Degraded",
-            _ => "Confirmed"
+            "blocked" => Strings.CsVmTools_Lighting_Blocked,
+            "degraded" => Strings.CsVmTools_Lighting_Degraded,
+            _ => Strings.CsVmTools_Lighting_Confirmed
         };
         
         // Razer properties
@@ -605,8 +609,8 @@ namespace OmenCore.ViewModels
         public bool HasRazerDevices => _razerDevices.Count > 0;
         public bool IsRazerAvailable => _razerService?.IsAvailable ?? false;
         public string RazerDeviceStatusText => IsRazerAvailable 
-            ? $"{_razerDevices.Count} device(s) detected" 
-            : "Razer Synapse not detected";
+            ? Strings.Format(nameof(Strings.CsVmTools_Lighting_DetectedDevices), _razerDevices.Count)
+            : Strings.CsVmTools_Lighting_NoRazerSynapse;
         
         public string RazerColorHex
         {
@@ -667,8 +671,8 @@ namespace OmenCore.ViewModels
         public bool HasOpenRgbDevices => _openRgbProvider?.IsAvailable ?? false;
         public int OpenRgbDeviceCount => _openRgbProvider?.DeviceCount ?? 0;
         public string OpenRgbStatusText => HasOpenRgbDevices 
-            ? $"{OpenRgbDeviceCount} device(s) via OpenRGB" 
-            : "OpenRGB server not detected";
+            ? Strings.Format(nameof(Strings.CsVmTools_Lighting_OpenRgbDeviceCount), OpenRgbDeviceCount)
+            : Strings.CsVmTools_Lighting_NoOpenRgbServer;
         public System.Collections.Generic.IReadOnlyList<OmenCore.Services.Rgb.OpenRgbDevice> OpenRgbDevices => 
             _openRgbProvider?.Devices ?? new System.Collections.Generic.List<OmenCore.Services.Rgb.OpenRgbDevice>();
         
@@ -698,8 +702,8 @@ namespace OmenCore.ViewModels
             _keyboardLightingService?.IsBacklightOnlyKeyboard ?? false);
 
         internal static string BuildKeyboardUnavailableMessage(bool backlightOnly) => backlightOnly
-            ? "This laptop has a single-colour backlit keyboard, so there are no colours to set (the firmware and OmenCore's model database agree). Use the Fn keys to adjust brightness."
-            : "Keyboard lighting control is not available on this system.";
+            ? Strings.CsVmTools_Lighting_SingleColorKeyboard
+            : Strings.CsVmTools_Lighting_ControlUnavailable;
 
         public bool IsPerKeyLightingAvailable => _keyboardLightingService?.IsPerKey ?? false;
 
@@ -784,20 +788,20 @@ namespace OmenCore.ViewModels
             get
             {
                 if (!IsKeyboardLightingAvailable)
-                    return "Keyboard RGB not detected on this system.";
+                    return Strings.CsVmTools_Lighting_RgbNotDetected;
                 
                 var backend = KeyboardLightingBackend;
                 if (backend.Contains("WMI"))
                 {
-                    return "💡 If colors don't change, try enabling 'Experimental EC Keyboard' in Settings → Hardware.";
+                    return Strings.CsVmTools_Lighting_ExperimentalEcHint;
                 }
                 else if (backend.Contains("EC"))
                 {
-                    return "Using EC direct access (experimental). Changes may take a moment to apply.";
+                    return Strings.CsVmTools_Lighting_UsingExperimentalEc;
                 }
                 else if (backend.Contains("OGH"))
                 {
-                    return "Using OMEN Gaming Hub proxy. Ensure Gaming Hub services are running.";
+                    return Strings.CsVmTools_Lighting_UsingOgh;
                 }
                 return string.Empty;
             }
@@ -1364,8 +1368,8 @@ namespace OmenCore.ViewModels
             await _rgbManager.ApplyEffectToAllAsync($"color:{SystemColorHex}");
         }
 
-        public string CorsairDeviceStatusText => $"{CorsairDevices.Count} device(s) detected";
-        public string LogitechDeviceStatusText => $"{LogitechDevices.Count} device(s) detected";
+        public string CorsairDeviceStatusText => Strings.Format(nameof(Strings.CsVmTools_Lighting_DetectedDevices), CorsairDevices.Count);
+        public string LogitechDeviceStatusText => Strings.Format(nameof(Strings.CsVmTools_Lighting_DetectedDevices), LogitechDevices.Count);
         public bool HasCorsairMouse => CorsairDevices.Any(d => d.DeviceType == CorsairDeviceType.Mouse);
         public ObservableCollection<CorsairDpiStage> CorsairDpiStages { get; } = new();
         public ObservableCollection<OmenCore.Corsair.CorsairDpiProfile> CorsairDpiProfiles { get; } = new();
@@ -1520,17 +1524,17 @@ namespace OmenCore.ViewModels
             ApplyAllZonesSameColorCommand = new AsyncRelayCommand(async _ => await ApplyAllZonesSameColorAsync());
             ApplyQuickColorCommand = new AsyncRelayCommand(async param => await ApplyQuickColorAsync(param as string));
             SetZone1ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(1, "WASD"));
-            SetZone2ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(2, "Left"));
-            SetZone3ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(3, "Right"));
-            SetZone4ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(4, "Far Right"));
+            SetZone2ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(2, Strings.CsVmTools_Lighting_LeftZone));
+            SetZone3ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(3, Strings.CsVmTools_Lighting_RightZone));
+            SetZone4ColorCommand = new RelayCommand(_ => OpenColorPickerForZone(4, Strings.CsVmTools_Lighting_FarRightZone));
             SetZoneColorByIndexCommand = new RelayCommand(param =>
             {
                 var zoneName = param switch
                 {
                     1 => "WASD",
-                    2 => "Left",
-                    3 => "Right",
-                    4 => "Far Right",
+                    2 => Strings.CsVmTools_Lighting_LeftZone,
+                    3 => Strings.CsVmTools_Lighting_RightZone,
+                    4 => Strings.CsVmTools_Lighting_FarRightZone,
                     _ => null
                 };
                 if (zoneName != null && param is int zoneIndex)
@@ -1855,7 +1859,7 @@ namespace OmenCore.ViewModels
                 LastRgbSyncBrush = StatusToBrush(OmenCore.Services.Rgb.RgbProviderConnectionStatus.Error);
             }
 
-            LastRgbSyncDetail = $"{DateTime.Now:HH:mm:ss} - Static {colorHex}";
+            LastRgbSyncDetail = Strings.Format(nameof(Strings.CsVmTools_Lighting_StaticColorDetail), DateTime.Now, colorHex);
             RefreshRgbStatus();
         }
 
@@ -1880,7 +1884,7 @@ namespace OmenCore.ViewModels
                 OnPropertyChanged(nameof(RazerDeviceStatusText));
                 RefreshRgbStatus();
                 await Task.CompletedTask;
-            }, "Discovering Razer devices...");
+            }, Strings.CsVmTools_Lighting_DiscoveringRazer);
         }
 
         private async Task ApplyRazerColorAsync()
@@ -1891,7 +1895,7 @@ namespace OmenCore.ViewModels
                 _razerService?.SetStaticColor((byte)_razerRedValue, (byte)_razerGreenValue, (byte)_razerBlueValue);
                 _logging.Info($"Applied Razer static color: {RazerColorHex}");
                 await Task.CompletedTask;
-            }, "Applying Razer color...");
+            }, Strings.CsVmTools_Lighting_ApplyingRazerColor);
         }
 
         private async Task ApplyRazerBreathingAsync()
@@ -1902,7 +1906,7 @@ namespace OmenCore.ViewModels
                 _razerService?.SetBreathingEffect((byte)_razerRedValue, (byte)_razerGreenValue, (byte)_razerBlueValue);
                 _logging.Info($"Applied Razer breathing effect: {RazerColorHex}");
                 await Task.CompletedTask;
-            }, "Applying Razer breathing...");
+            }, Strings.CsVmTools_Lighting_ApplyingRazerBreathing);
         }
 
         private async Task ApplyRazerSpectrumAsync()
@@ -1913,7 +1917,7 @@ namespace OmenCore.ViewModels
                 _razerService?.SetSpectrumEffect();
                 _logging.Info("Applied Razer spectrum cycling effect");
                 await Task.CompletedTask;
-            }, "Applying Razer spectrum...");
+            }, Strings.CsVmTools_Lighting_ApplyingRazerSpectrum);
         }
         
         private async Task ApplyOpenRgbColorAsync(string? colorHex)
@@ -1934,7 +1938,7 @@ namespace OmenCore.ViewModels
                 {
                     _logging.Error($"Failed to apply OpenRGB color: {ex.Message}");
                 }
-            }, "Applying OpenRGB color...");
+            }, Strings.CsVmTools_Lighting_ApplyingOpenRgb);
         }
 
         #endregion
@@ -1947,7 +1951,7 @@ namespace OmenCore.ViewModels
                 {
                     await _corsairService.ApplyLightingToAllAsync(SelectedCorsairPreset.ColorHex);
                     _logging.Info($"Applied Corsair lighting preset: {SelectedCorsairPreset.Name}");
-                }, "Applying Corsair lighting...");
+                }, Strings.CsVmTools_Lighting_ApplyingCorsair);
             }
         }
 
@@ -1959,7 +1963,7 @@ namespace OmenCore.ViewModels
             {
                 await _rgbManager.ApplyEffectToAllAsync($"preset:{SelectedCorsairPreset.Name}");
                 _logging.Info($"Applied Corsair preset '{SelectedCorsairPreset.Name}' to system");
-            }, "Applying lighting preset to system...");
+            }, Strings.CsVmTools_Lighting_ApplyingPreset);
         }
         
         /// <summary>
@@ -2023,7 +2027,7 @@ namespace OmenCore.ViewModels
 
                 UpdateLastRgbSyncResult(syncColor, totalAttempted, totalSucceeded, totalFailed);
                 _logging.Info($"RGB Sync complete: {totalSucceeded}/{totalAttempted} target(s) updated");
-            }, "Syncing color to all RGB devices...");
+            }, Strings.CsVmTools_Lighting_SyncingRgb);
         }
 
         private async Task ApplyCorsairCustomColorAsync()
@@ -2033,7 +2037,7 @@ namespace OmenCore.ViewModels
             {
                 await _corsairService.ApplyLightingToAllAsync(CorsairColorHex);
                 _logging.Info($"Applied custom Corsair color: {CorsairColorHex}");
-            }, "Applying custom color...");
+            }, Strings.CsVmTools_Lighting_ApplyingCustomColor);
         }
 
         public async Task ApplyCorsairDpiAsync(bool skipConfirmation = false)
@@ -2047,8 +2051,8 @@ namespace OmenCore.ViewModels
             if (!skipConfirmation)
             {
                 var res = MessageBox.Show(
-                    "This will change the hardware DPI settings on the selected device. Do you want to continue?",
-                    "Confirm DPI Change",
+                    Strings.CsVmTools_Lighting_DpiChangePrompt,
+                    Strings.CsVmTools_Lighting_DpiChangeTitle,
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning,
                     MessageBoxResult.No);
@@ -2077,8 +2081,8 @@ namespace OmenCore.ViewModels
                     {
                         _logging.Warn("DPI settings were not applied - active Corsair backend does not support writing DPI to this device");
                         MessageBox.Show(
-                            "OmenCore couldn't actually write these DPI settings to the device - the active Corsair connection (RGB.NET/iCUE) doesn't support DPI configuration. Nothing on the mouse changed.",
-                            "DPI Settings Not Applied",
+                            Strings.CsVmTools_Lighting_DpiNotSupported,
+                            Strings.CsVmTools_Lighting_DpiNotApplied,
                             MessageBoxButton.OK,
                             MessageBoxImage.Warning);
                         return;
@@ -2131,7 +2135,7 @@ namespace OmenCore.ViewModels
                 }
 
                 await Task.CompletedTask;
-            }, "Applying DPI settings...");
+            }, Strings.CsVmTools_Lighting_ApplyingDpi);
         }
 
         private async Task ApplyLogitechColorAsync()
@@ -2141,7 +2145,7 @@ namespace OmenCore.ViewModels
                 await ExecuteWithLoadingAsync(async () =>
                 {
                     await _logitechService.ApplyStaticColorAsync(SelectedLogitechDevice, LogitechColorHex, LogitechBrightness);
-                }, "Applying Logitech lighting...");
+                }, Strings.CsVmTools_Lighting_ApplyingLogitech);
             }
         }
 
@@ -2150,8 +2154,8 @@ namespace OmenCore.ViewModels
             if (!skipConfirmation)
             {
                 var res = MessageBox.Show(
-                    "This will restore DPI stages to their saved defaults (or built-in defaults if none). Continue?",
-                    "Restore DPI Defaults",
+                    Strings.CsVmTools_Lighting_RestoreDpiPrompt,
+                    Strings.CsVmTools_Lighting_RestoreDpiTitle,
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question,
                     MessageBoxResult.No);
@@ -2247,7 +2251,7 @@ namespace OmenCore.ViewModels
         private async Task SaveCorsairDpiProfileAsync()
         {
             // Prompt for a profile name
-            var namePrompt = new InputPromptWindow("Save DPI Profile", "Enter a name for the DPI profile:")
+            var namePrompt = new InputPromptWindow(Strings.CsVmTools_Lighting_SaveDpiProfile, Strings.CsVmTools_Lighting_DpiNamePrompt)
             {
                 Owner = Application.Current.MainWindow
             };
@@ -2261,7 +2265,7 @@ namespace OmenCore.ViewModels
             var exists = CorsairDpiProfiles.Any(p => p.Name == name);
             if (exists)
             {
-                var res = MessageBox.Show($"A DPI profile named '{name}' already exists. Overwrite it?", "Overwrite DPI Profile", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                var res = MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_Lighting_OverwriteDpiPrompt), name), Strings.CsVmTools_Lighting_OverwriteDpiTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (res != MessageBoxResult.Yes)
                 {
                     _logging.Info("User declined to overwrite existing DPI profile");
@@ -2300,8 +2304,8 @@ namespace OmenCore.ViewModels
             }
 
             var res = MessageBox.Show(
-                $"Are you sure you want to delete the DPI profile '{SelectedCorsairDpiProfile.Name}'? This cannot be undone.",
-                "Delete DPI Profile",
+                Strings.Format(nameof(Strings.CsVmTools_Lighting_DeleteDpiPrompt), SelectedCorsairDpiProfile.Name),
+                Strings.CsVmTools_Lighting_DeleteDpiTitle,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning,
                 MessageBoxResult.No);
@@ -2325,7 +2329,7 @@ namespace OmenCore.ViewModels
                     // Note: Full macro implementation would require iCUE/G HUB SDK integration
                     _logging.Warn("Macro profiles are UI placeholders - use iCUE or G HUB for macro configuration");
                     await Task.CompletedTask;
-                }, "Loading macro profile...");
+                }, Strings.CsVmTools_Lighting_LoadingMacro);
             }
         }
         
@@ -2362,7 +2366,7 @@ namespace OmenCore.ViewModels
                     // status text the page already shows.
                     if (telemetry.WmiSuccessCount == 0 && telemetry.WmiFailureCount > 0)
                     {
-                        backendHint = " WMI keyboard commands aren't verifying on your model - try enabling 'Experimental EC Keyboard' in Settings if colors don't visibly change.";
+                        backendHint = Strings.CsVmTools_Lighting_WmiVerificationHint;
                         _logging.Warn($"💡{backendHint}");
                     }
                 }
@@ -2370,7 +2374,7 @@ namespace OmenCore.ViewModels
                 _logging.Info($"✓ Applied keyboard zone colors: Z1={_zone1ColorHex}, Z2={_zone2ColorHex}, Z3={_zone3ColorHex}, Z4={_zone4ColorHex}");
                 KeyboardRestoreStatusText = $"{_keyboardLightingService.LastApplyStatus} Surface: {_keyboardLightingService.LastApplySurface}.{backendHint}";
                 await Task.CompletedTask;
-            }, "Applying keyboard colors...");
+            }, Strings.CsVmTools_Lighting_ApplyingKeyboardColors);
         }
 
         private async Task RestoreKeyboardLightingAsync()
@@ -2388,14 +2392,14 @@ namespace OmenCore.ViewModels
                 await ApplyCurrentKeyboardZonesToBackendAsync();
                 KeyboardRestoreStatusText = $"Restored saved keyboard colors. {_keyboardLightingService.LastApplyStatus} Surface: {_keyboardLightingService.LastApplySurface}.";
                 _logging.Info($"Restored keyboard lighting from saved colors via {KeyboardLightingBackend}: Z1={_zone1ColorHex}, Z2={_zone2ColorHex}, Z3={_zone3ColorHex}, Z4={_zone4ColorHex}");
-            }, "Restoring keyboard lighting...");
+            }, Strings.CsVmTools_Lighting_RestoringKeyboard);
         }
 
         private async Task RunRgbSurfaceProbeAsync()
         {
             if (_keyboardLightingService == null || !_keyboardLightingService.IsAvailable)
             {
-                RgbSurfaceObservationStatusText = "RGB probe unavailable because no HP keyboard lighting backend is active.";
+                RgbSurfaceObservationStatusText = Strings.CsVmTools_Lighting_ProbeUnavailable;
                 _logging.Warn("RGB observed-surface probe requested, but no keyboard backend is available");
                 return;
             }
@@ -2407,9 +2411,9 @@ namespace OmenCore.ViewModels
 
                 SaveRgbSurfaceObservationProbeMetadata(updateSurface: false);
                 RgbSurfaceObservationStatusText =
-                    $"Probe sent via {KeyboardLightingBackend}; select what changed and save. {_keyboardLightingService.LastApplyStatus}";
+                    Strings.Format(nameof(Strings.CsVmTools_Lighting_ProbeSent), KeyboardLightingBackend, _keyboardLightingService.LastApplyStatus);
                 _logging.Info($"RGB observed-surface probe applied {RgbObservationProbeColorHex} via {KeyboardLightingBackend}; surface selection pending");
-            }, "Probing RGB surface...");
+            }, Strings.CsVmTools_Lighting_Probing);
         }
 
         private void SaveRgbSurfaceObservation()
@@ -2418,7 +2422,7 @@ namespace OmenCore.ViewModels
             {
                 if (_configService == null)
                 {
-                    RgbSurfaceObservationStatusText = "RGB observation could not be saved because configuration is unavailable.";
+                    RgbSurfaceObservationStatusText = Strings.CsVmTools_Lighting_ObservationConfigUnavailable;
                     return;
                 }
 
@@ -2428,7 +2432,7 @@ namespace OmenCore.ViewModels
             }
             catch (Exception ex)
             {
-                RgbSurfaceObservationStatusText = $"RGB observation save failed: {ex.Message}";
+                RgbSurfaceObservationStatusText = Strings.Format(nameof(Strings.CsVmTools_Lighting_ObservationSaveFailed), ex.Message);
                 _logging.Warn($"Failed to save RGB observed surface: {ex.Message}");
             }
         }
@@ -2497,7 +2501,7 @@ namespace OmenCore.ViewModels
                 
                 _logging.Info($"✓ Applied {_zone1ColorHex} to all keyboard zones");
                 await Task.CompletedTask;
-            }, "Applying color to all zones...");
+            }, Strings.CsVmTools_Lighting_ApplyingZones);
         }
         
         /// <summary>
@@ -2576,7 +2580,7 @@ namespace OmenCore.ViewModels
                 if (config == null)
                 {
                     SelectedObservedRgbSurface = RgbObservationNotRecorded;
-                    RgbSurfaceObservationStatusText = "No RGB surface observation recorded.";
+                    RgbSurfaceObservationStatusText = Strings.CsVmTools_Lighting_NoRgbObservation;
                     return;
                 }
 
@@ -2604,11 +2608,11 @@ namespace OmenCore.ViewModels
                 string.IsNullOrWhiteSpace(settings.ObservedSurface) ||
                 string.Equals(settings.ObservedSurface, RgbObservationNotRecorded, StringComparison.OrdinalIgnoreCase))
             {
-                return "No RGB surface observation recorded.";
+                return Strings.CsVmTools_Lighting_NoRgbObservation;
             }
 
             var backend = string.IsNullOrWhiteSpace(settings.ObservedBackend)
-                ? "unknown backend"
+                ? Strings.CsVmTools_Lighting_UnknownBackend
                 : settings.ObservedBackend.Trim();
             var color = string.IsNullOrWhiteSpace(settings.ObservedProbeColorHex)
                 ? RgbObservationProbeColorHex

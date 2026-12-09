@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using OmenCore.Hardware;
 using OmenCore.Models;
 using OmenCore.Services;
@@ -84,26 +85,26 @@ namespace OmenCore.ViewModels
             get
             {
                 if (_adapterInfo is not HpWmiBios.AdapterInfo info)
-                    return "Not reported by this board";
+                    return Strings.CsVmCore_ClampBoardNotReported;
 
                 // On battery there is no adapter to describe, and the wattage byte reads 0 - pairing
                 // that with "running on battery" would render as the nonsensical "0 W - running on
                 // battery".
                 if (info.Status == HpWmiBios.SmartAdapterStatus.BatteryPower)
-                    return "None — running on battery";
+                    return Strings.CsVmCore_ClampNoAdapter;
 
                 var watts = info.PowerRatingKnown
                     ? $"{info.PowerRatingWatts} W"
-                    : "Wattage not reported";
+                    : Strings.CsVmCore_ClampUnknownWattage;
 
                 var verdict = info.Status switch
                 {
-                    HpWmiBios.SmartAdapterStatus.MeetsRequirement => "meets this machine's requirement",
-                    HpWmiBios.SmartAdapterStatus.BelowRequirement => "below this machine's requirement",
-                    HpWmiBios.SmartAdapterStatus.BatteryPower => "running on battery",
-                    HpWmiBios.SmartAdapterStatus.NotFunctioning => "not functioning correctly",
+                    HpWmiBios.SmartAdapterStatus.MeetsRequirement => Strings.CsVmCore_ClampMeetsRequirement,
+                    HpWmiBios.SmartAdapterStatus.BelowRequirement => Strings.CsVmCore_ClampBelowRequirement,
+                    HpWmiBios.SmartAdapterStatus.BatteryPower => Strings.CsVmCore_ClampBatteryPower,
+                    HpWmiBios.SmartAdapterStatus.NotFunctioning => Strings.CsVmCore_ClampAdapterMalfunction,
                     HpWmiBios.SmartAdapterStatus.ConnectedTypeC => "USB-C Power Delivery",
-                    HpWmiBios.SmartAdapterStatus.NotSupported => "adapter detection not supported",
+                    HpWmiBios.SmartAdapterStatus.NotSupported => Strings.CsVmCore_ClampDetectionUnsupported,
                     _ => info.Status.ToString()
                 };
 
@@ -120,7 +121,7 @@ namespace OmenCore.ViewModels
             get
             {
                 var shipping = _wmiBios?.SystemDesign?.ShippingAdapterPowerRatingWatts ?? 0;
-                return shipping > 0 ? $"{shipping} W" : "Not reported";
+                return shipping > 0 ? $"{shipping} W" : Strings.CsVmCore_ClampNotReported;
             }
         }
 
@@ -140,15 +141,15 @@ namespace OmenCore.ViewModels
 
                 if (info.Status == HpWmiBios.SmartAdapterStatus.BatteryPower)
                 {
-                    return "Running on battery. Expect reduced CPU and GPU power limits until an adapter is connected.";
+                    return Strings.CsVmCore_ClampBatteryReducedLimits;
                 }
 
                 if (!info.IsLowWattage)
                     return null;
 
                 var shipping = _wmiBios?.SystemDesign?.ShippingAdapterPowerRatingWatts ?? 0;
-                var connected = info.PowerRatingKnown ? $"{info.PowerRatingWatts} W" : "an unrecognised";
-                var required = shipping > 0 ? $" This machine shipped with a {shipping} W adapter." : string.Empty;
+                var connected = info.PowerRatingKnown ? $"{info.PowerRatingWatts} W" : Strings.CsVmCore_ClampUnrecognizedAdapter;
+                var required = shipping > 0 ? Strings.Format(nameof(Strings.CsVmCore_ClampShippingAdapter), shipping) : string.Empty;
 
                 // Attribute the verdict to whoever actually reached it. On a barrel adapter the
                 // firmware says BelowRequirement outright and quoting it is accurate. On USB-C it
@@ -161,24 +162,22 @@ namespace OmenCore.ViewModels
                 if (info.Status == HpWmiBios.SmartAdapterStatus.ConnectedTypeC)
                 {
                     var supply = info.PowerRatingKnown
-                        ? $"This machine is running from a {info.PowerRatingWatts} W USB-C Power Delivery supply. "
-                        : "This machine is running from a USB-C Power Delivery supply of unreported wattage. ";
+                        ? Strings.Format(nameof(Strings.CsVmCore_ClampUsbKnown), info.PowerRatingWatts)
+                        : Strings.CsVmCore_ClampUsbUnknown;
 
                     // Two different reasons reach "under-rated" on Type-C, and they are not
                     // interchangeable. Either the chassis advertises a USB-C design rating and this
                     // supply came in under it, or it advertises none at all and expects a barrel
                     // adapter - in which case no USB-C source would satisfy it, whatever it offers.
                     var reason = info.UsbcDesignRatingWatts > 0
-                        ? $"That is below the {info.UsbcDesignRatingWatts} W this machine's USB-C input is designed for."
-                        : "This chassis expects a barrel adapter and advertises no USB-C design rating, so HP's " +
-                          "own rule treats any USB-C source as below its requirement.";
+                        ? Strings.Format(nameof(Strings.CsVmCore_ClampUsbDesignRating), info.UsbcDesignRatingWatts)
+                        : Strings.CsVmCore_ClampUsbBarrelDesign;
 
-                    verdict = supply + "The firmware describes it as USB-C rather than calling it " +
-                              $"under-rated. {reason}{required}";
+                    verdict = supply + Strings.Format(nameof(Strings.CsVmCore_ClampUsbFirmwareVerdict), reason, required);
                 }
                 else
                 {
-                    verdict = $"The firmware reports {connected} adapter as below this machine's requirement.{required}";
+                    verdict = Strings.Format(nameof(Strings.CsVmCore_ClampAdapterFirmwareVerdict), connected, required);
                 }
 
                 // Deliberately does not say the platform is "protecting" the supply, which is what
@@ -188,10 +187,7 @@ namespace OmenCore.ViewModels
                 // an advertised number, and telling a user their machine is defending itself sends
                 // them to buy a power supply they may well not need.
                 return verdict + " " +
-                       "Some HP firmware reduces CPU and GPU power limits in this state, which can look like a fault " +
-                       "in OmenCore or in the GPU driver but is a policy the firmware applies to a supply it does not " +
-                       "rate highly enough - a limit it advertises, rather than a measurement of what the supply can " +
-                       "deliver. If performance is lower than expected, this is the first thing to rule out.";
+                       Strings.CsVmCore_ClampFirmwarePolicy;
             }
         }
 
@@ -265,11 +261,11 @@ namespace OmenCore.ViewModels
                 if (_gpuPowerLimits?.EnforcedWatts is not double enforced) return string.Empty;
 
                 var reference = _gpuPowerLimits.DefaultWatts is double standard
-                    ? $" of this card's own {standard:0.#} W limit"
+                    ? Strings.Format(nameof(Strings.CsVmCore_ClampOwnLimit), standard)
                     : string.Empty;
 
                 var when = _gpuPowerLimitReadAt is DateTime taken
-                    ? $" — read at {taken:HH:mm}"
+                    ? Strings.Format(nameof(Strings.CsVmCore_ClampLimitReadAt), taken)
                     : string.Empty;
 
                 return $"{enforced:0.#} W{reference}{when}";
@@ -296,21 +292,15 @@ namespace OmenCore.ViewModels
 
                 if (limits.DefaultWatts is not double standard)
                 {
-                    return "Whether that is being held down cannot be told from here - nvidia-smi did " +
-                           "not report this card's default limit, so there is nothing to compare it to.";
+                    return Strings.CsVmCore_ClampDefaultLimitUnavailable;
                 }
 
                 if (!limits.EnforcedIsBelowDefault)
                 {
-                    return "That is the card's own limit, so nothing is holding it down at the moment " +
-                           "and the restart below has no clamp to discard.";
+                    return Strings.CsVmCore_ClampAtOwnLimit;
                 }
 
-                return $"Something is holding this card {standard - enforced:0.#} W below its own limit. " +
-                       "With an under-rated supply attached, that is what the firmware's clamp looks " +
-                       "like, and it is what the restart below discards. Another tool that sets a GPU " +
-                       "power limit would look the same from here, and restarting the device would not " +
-                       "clear that one.";
+                return Strings.Format(nameof(Strings.CsVmCore_ClampBelowOwnLimit), standard - enforced);
             }
         }
 
@@ -324,23 +314,20 @@ namespace OmenCore.ViewModels
         {
             get
             {
-                if (_gpuPowerLimitBusy) return "Reading the current limit...";
+                if (_gpuPowerLimitBusy) return Strings.CsVmCore_ClampReadingLimit;
                 if (HasGpuPowerLimitReading) return string.Empty;
 
                 if (!_adapterOverrideService.CanReadPowerLimit)
                 {
-                    return "The current limit cannot be read here: nvidia-smi is not installed, and it " +
-                           "is the only thing that reports it. It ships with the NVIDIA driver.";
+                    return Strings.CsVmCore_ClampSmiUnavailable;
                 }
 
                 if (_gpuPowerLimitUnanswered)
                 {
-                    return "The GPU did not report its power limit. It may have been busy waking up - " +
-                           "try again in a moment.";
+                    return Strings.CsVmCore_ClampGpuDidNotReport;
                 }
 
-                return "The GPU is parked and asleep. Reading its power limit wakes it, and the driver " +
-                       "keeps it awake for a couple of minutes afterwards.";
+                return Strings.CsVmCore_ClampGpuParked;
             }
         }
 
@@ -348,7 +335,7 @@ namespace OmenCore.ViewModels
 
         /// <summary>Label that says which of the two things the button does.</summary>
         public string CheckGpuPowerLimitLabel =>
-            HasGpuPowerLimitReading ? "Read the limit again" : "Read the current limit";
+            HasGpuPowerLimitReading ? Strings.CsVmCore_ClampReadAgain : Strings.CsVmCore_ClampReadLimit;
 
         public bool CanCheckGpuPowerLimit =>
             !_gpuPowerLimitBusy && _adapterOverrideService.CanReadPowerLimit && !_adapterOverrideBusy;
@@ -484,9 +471,9 @@ namespace OmenCore.ViewModels
                 return target.Source switch
                 {
                     ApuPowerClampService.TargetSource.UserSetting =>
-                        $"the {target.Watts} W you set in AMD CPU Power Limits",
+                        Strings.Format(nameof(Strings.CsVmCore_ClampAmdUserTarget), target.Watts),
                     ApuPowerClampService.TargetSource.Firmware =>
-                        $"the {target.Watts} W this machine's firmware states for a loaded CPU and GPU",
+                        Strings.Format(nameof(Strings.CsVmCore_ClampAmdFirmwareTarget), target.Watts),
                     _ => string.Empty
                 };
             }
@@ -519,13 +506,12 @@ namespace OmenCore.ViewModels
 
                 if (CanOfferApuClampLift)
                 {
-                    return "This restarts the GPU to drop its clamp, and raises the four CPU power " +
-                           $"limits to {ApuClampTargetDescription}.";
+                    return Strings.Format(nameof(Strings.CsVmCore_ClampGpuCpuAction), ApuClampTargetDescription);
                 }
 
                 var why = ApuClampReason();
-                return "This restarts the GPU to drop its clamp. The CPU side is not included" +
-                       (why.Length > 0 ? $": {why}" : ".");
+                return Strings.CsVmCore_ClampGpuOnlyAction +
+                       (why.Length > 0 ? Strings.Format(nameof(Strings.CsVmCore_ClampGpuOnlyReason), why) : Strings.CsVmCore_EndPeriod);
             }
         }
 
@@ -536,13 +522,12 @@ namespace OmenCore.ViewModels
         {
             if (ApuClamp == null || !ApuPowerClampService.CpuIsSupported(RyzenControl.Family))
             {
-                return "this CPU is not one whose SMU power-limit messages are known";
+                return Strings.CsVmCore_ClampUnknownSmu;
             }
 
             if (ApuClampTargetWatts == 0)
             {
-                return "there is no CPU power limit to aim at - set one in AMD CPU Power Limits, or " +
-                       "this machine's firmware would have to report its own";
+                return Strings.CsVmCore_ClampNoCpuTarget;
             }
 
             if (_adapterInfo is HpWmiBios.AdapterInfo info &&
@@ -586,9 +571,7 @@ namespace OmenCore.ViewModels
             _releaseApuClampCommand ??= new RelayCommand(_ =>
             {
                 _apuClampService?.Release();
-                ApuClampStatus = "OmenCore will no longer put the CPU power limits back. The " +
-                                 "platform reclaims them on the next resume or change of supply; a " +
-                                 "reboot restores stock.";
+                ApuClampStatus = Strings.CsVmCore_ClampStopHoldingCpu;
                 OnPropertyChanged(nameof(IsApuClampHeld));
             }, _ => IsApuClampHeld);
 
@@ -694,7 +677,7 @@ namespace OmenCore.ViewModels
             if (service == null) return;
 
             GpuTgpUnlockBusy = true;
-            GpuTgpUnlockStatus = "Pinning the firmware's power gates and asking the driver to re-read them...";
+            GpuTgpUnlockStatus = Strings.CsVmCore_ClampGpuUnlocking;
 
             try
             {
@@ -709,7 +692,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logging.Warn($"GPU TGP unlock failed: {ex.Message}");
-                GpuTgpUnlockStatus = $"Failed: {ex.Message}";
+                GpuTgpUnlockStatus = Strings.Format(nameof(Strings.CsVmCore_FailureDetail), ex.Message);
             }
             finally
             {
@@ -774,7 +757,7 @@ namespace OmenCore.ViewModels
         private async Task ApplyAdapterOverrideAsync()
         {
             AdapterOverrideBusy = true;
-            AdapterOverrideStatus = "Restarting the GPU...";
+            AdapterOverrideStatus = Strings.CsVmCore_ClampGpuRestarting;
 
             try
             {
@@ -799,7 +782,7 @@ namespace OmenCore.ViewModels
                 // CPU limit is not the next thing anyone needs.
                 if (result.Applied && CanOfferApuClampLift && ApuClamp is ApuPowerClampService clamp)
                 {
-                    AdapterOverrideStatus = result.Message + " Now raising the CPU power limits...";
+                    AdapterOverrideStatus = result.Message + Strings.CsVmCore_ClampRaisingCpuSuffix;
 
                     var lift = await Task.Run(() => clamp.Engage(ApuClampTargetWatts))
                                          .ConfigureAwait(true);
@@ -1077,30 +1060,29 @@ namespace OmenCore.ViewModels
         {
             var parts = new List<string>();
 
-            if (cpu == ClampLiftDecision.Apply) parts.Add("CPU limits raised and held");
-            if (gpu == ClampLiftDecision.Apply) parts.Add("GPU restarted while it was parked");
+            if (cpu == ClampLiftDecision.Apply) parts.Add(Strings.CsVmCore_ClampAutoCpuRaised);
+            if (gpu == ClampLiftDecision.Apply) parts.Add(Strings.CsVmCore_ClampAutoGpuRestarted);
 
             if (gpu == ClampLiftDecision.DeferredGpuAwake)
             {
-                parts.Add("the GPU was awake, so it was left alone - use the button when nothing needs it");
+                parts.Add(Strings.CsVmCore_ClampAutoGpuAwake);
             }
 
             if (gpu == ClampLiftDecision.DeferredDiscreteDisplay)
             {
-                parts.Add("the display is running on the discrete GPU, so restarting it would black " +
-                          "the screen - that one stays manual");
+                parts.Add(Strings.CsVmCore_ClampAutoDiscreteDisplay);
             }
 
             // Reported once for both halves: they refuse together, and saying it twice reads as two
             // separate problems rather than one machine that is simply not plugged in.
             if (cpu == ClampLiftDecision.DeferredOnBattery || gpu == ClampLiftDecision.DeferredOnBattery)
             {
-                parts.Add("running on battery, so there is no adapter clamp to lift");
+                parts.Add(Strings.CsVmCore_ClampAutoOnBattery);
             }
 
             return parts.Count == 0
                 ? string.Empty
-                : $"Automatic ({trigger}): {string.Join("; ", parts)}.";
+                : Strings.Format(nameof(Strings.CsVmCore_ClampAutoResult), trigger, string.Join("; ", parts));
         }
 
         /// <summary>

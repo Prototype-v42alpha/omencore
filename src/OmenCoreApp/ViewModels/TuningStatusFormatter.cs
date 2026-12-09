@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using OmenCore.Models;
 
@@ -24,29 +25,29 @@ namespace OmenCore.ViewModels
         {
             if (status == null)
             {
-                return "Requested: n/a | Applied: n/a | Verified: awaiting telemetry";
+                return (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningCpuPending : "Requested: n/a | Applied: n/a | Verified: awaiting telemetry");
             }
 
             var requested = isAmdCpu
-                ? $"Requested: Core {requestedCoreMv:+0;-0;0} mV eq., iGPU {requestedCacheMv:+0;-0;0} mV eq."
-                : $"Requested: Core {requestedCoreMv:+0;-0;0} mV, Cache {requestedCacheMv:+0;-0;0} mV";
+                ? (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningCpuRequestedAmd), requestedCoreMv, requestedCacheMv) : $"Requested: Core {requestedCoreMv:+0;-0;0} mV eq., iGPU {requestedCacheMv:+0;-0;0} mV eq.")
+                : (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningCpuRequestedIntel), requestedCoreMv, requestedCacheMv) : $"Requested: Core {requestedCoreMv:+0;-0;0} mV, Cache {requestedCacheMv:+0;-0;0} mV");
 
             var applied = isAmdCpu
-                ? $"Applied: Core {status.CurrentCoreOffsetMv:+0;-0;0} mV eq., iGPU {status.CurrentCacheOffsetMv:+0;-0;0} mV eq."
-                : $"Applied: Core {status.CurrentCoreOffsetMv:+0;-0;0} mV, Cache {status.CurrentCacheOffsetMv:+0;-0;0} mV";
+                ? (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningCpuAppliedAmd), status.CurrentCoreOffsetMv, status.CurrentCacheOffsetMv) : $"Applied: Core {status.CurrentCoreOffsetMv:+0;-0;0} mV eq., iGPU {status.CurrentCacheOffsetMv:+0;-0;0} mV eq.")
+                : (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningCpuAppliedIntel), status.CurrentCoreOffsetMv, status.CurrentCacheOffsetMv) : $"Applied: Core {status.CurrentCoreOffsetMv:+0;-0;0} mV, Cache {status.CurrentCacheOffsetMv:+0;-0;0} mV");
 
             string verified;
             if (status.HasExternalController)
             {
-                verified = $"Verified: blocked by external controller ({status.ExternalController})";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningVerifyExternal), status.ExternalController) : $"Verified: blocked by external controller ({status.ExternalController})");
             }
             else if (!string.IsNullOrWhiteSpace(status.Error))
             {
-                verified = $"Verified: failed ({status.Error})";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningVerifyFailed), status.Error) : $"Verified: failed ({status.Error})");
             }
             else if (!string.IsNullOrWhiteSpace(status.Warning))
             {
-                verified = $"Verified: warning ({status.Warning})";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningVerifyWarning), status.Warning) : $"Verified: warning ({status.Warning})");
             }
             else
             {
@@ -56,13 +57,13 @@ namespace OmenCore.ViewModels
                               !UndervoltOffsetIsExact(status.CurrentCacheOffsetMv, requestedCacheMv);
                 verified = coreMatch && cacheMatch
                     ? (rounded
-                        ? $"Verified: applied at the nearest Curve Optimizer step ({AmdCoStepMv:0} mV eq. per step)"
+                        ? (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningVerifyNearestStep), AmdCoStepMv) : $"Verified: applied at the nearest Curve Optimizer step ({AmdCoStepMv:0} mV eq. per step)")
                         : status.HasIndependentReadback
-                        ? "Verified: readback matches requested"
-                        : "Verified: write acknowledged (no independent hardware readback on this path)")
+                        ? (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyMatches : "Verified: readback matches requested")
+                        : (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyAcknowledged : "Verified: write acknowledged (no independent hardware readback on this path)"))
                     : status.ControlledByOmenCore
-                        ? "Verified: mismatch between requested and readback"
-                        : "Verified: not controlled by OmenCore";
+                        ? (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyMismatch : "Verified: mismatch between requested and readback")
+                        : (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyNotControlled : "Verified: not controlled by OmenCore");
             }
 
             return $"{requested} | {applied} | {verified}";
@@ -82,24 +83,24 @@ namespace OmenCore.ViewModels
         {
             if (!backendAvailable)
             {
-                return "Requested: n/a | Applied: n/a | Verified: GPU tuning backend unavailable";
+                return (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningGpuUnavailable : "Requested: n/a | Applied: n/a | Verified: GPU tuning backend unavailable");
             }
 
-            var requested = $"Requested: Core {FormatSigned(requestedCore, "MHz")}, Mem {FormatSigned(requestedMemory, "MHz")}, Power {requestedPower}%, Voltage {FormatSigned(requestedVoltage, "mV")}";
-            var applied = $"Applied: Core {FormatSigned(appliedCore, "MHz")}, Mem {FormatSigned(appliedMemory, "MHz")}, Power {appliedPower}%, Voltage {FormatSigned(appliedVoltage, "mV")}";
+            var requested = (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningGpuRequested), FormatSigned(requestedCore, "MHz"), FormatSigned(requestedMemory, "MHz"), requestedPower, FormatSigned(requestedVoltage, "mV")) : $"Requested: Core {FormatSigned(requestedCore, "MHz")}, Mem {FormatSigned(requestedMemory, "MHz")}, Power {requestedPower}%, Voltage {FormatSigned(requestedVoltage, "mV")}");
+            var applied = (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_TuningGpuApplied), FormatSigned(appliedCore, "MHz"), FormatSigned(appliedMemory, "MHz"), appliedPower, FormatSigned(appliedVoltage, "mV")) : $"Applied: Core {FormatSigned(appliedCore, "MHz")}, Mem {FormatSigned(appliedMemory, "MHz")}, Power {appliedPower}%, Voltage {FormatSigned(appliedVoltage, "mV")}");
 
             string verified;
             if (!allWritesSucceeded)
             {
-                verified = "Verified: one or more writes failed";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyWriteFailed : "Verified: one or more writes failed");
             }
             else if (requestedCore == appliedCore && requestedMemory == appliedMemory && requestedPower == appliedPower && requestedVoltage == appliedVoltage)
             {
-                verified = "Verified: readback matches requested";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyMatches : "Verified: readback matches requested");
             }
             else
             {
-                verified = "Verified: mismatch between requested and readback";
+                verified = (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_TuningVerifyMismatch : "Verified: mismatch between requested and readback");
             }
 
             return $"{requested} | {applied} | {verified}";

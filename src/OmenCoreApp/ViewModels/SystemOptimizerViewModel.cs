@@ -13,6 +13,7 @@ using OmenCore.Services;
 using OmenCore.Services.SystemOptimizer;
 using OmenCore.Services.SystemOptimizer.Optimizations;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -25,7 +26,7 @@ namespace OmenCore.ViewModels
         private readonly SystemOptimizerService _optimizerService;
         
         private bool _isLoading;
-        private string _statusMessage = "Done";
+        private string _statusMessage = Strings.CsVmTools_SystemOptimizer_Done;
         private OptimizationState? _currentState;
         private bool _hasUnsavedChanges;
         private int _operationCurrentStep;
@@ -33,14 +34,14 @@ namespace OmenCore.ViewModels
         private string _operationProgressLabel = string.Empty;
         private readonly DispatcherTimer _verificationTimer;
         private DateTime? _lastVerifiedAt;
-        private string _verificationSummary = "Verification pending";
+        private string _verificationSummary = Strings.CsVmTools_SystemOptimizer_VerificationPending;
         private bool _hasStateDrift;
         private OptimizationDriftSummary _lastDriftSummary = new();
-        private string _driftWarningRollup = "No drift explanations yet.";
+        private string _driftWarningRollup = Strings.CsVmTools_SystemOptimizer_NoDriftExplanations;
         private string _lastExportedReportPath = string.Empty;
         private OptimizationState? _expectedStateForDrift;
-        private string _preflightSummary = "Preflight: not loaded";
-        private string _preflightWarningRollup = "No additional preflight warnings.";
+        private string _preflightSummary = Strings.CsVmTools_SystemOptimizer_PreflightNotLoaded;
+        private string _preflightWarningRollup = Strings.CsVmTools_SystemOptimizer_NoPreflightWarnings;
         private bool _preflightHasHighRisk;
         private int _preflightHighRiskCount;
         
@@ -73,12 +74,12 @@ namespace OmenCore.ViewModels
             ApplyGamingMaxCommand = new RelayCommand(_ => _ = ApplyGamingMaxAsync());
             ApplyBalancedCommand = new RelayCommand(_ => _ = ApplyBalancedAsync());
             RevertAllCommand = new RelayCommand(_ => _ = RevertAllAsync());
-            ApplyPowerCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Power & Performance", PowerOptimizations), _ => CanApplyCategory(PowerOptimizations));
-            ApplyServicesCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Windows Services", ServiceOptimizations), _ => CanApplyCategory(ServiceOptimizations));
-            ApplyNetworkCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Network & Latency", NetworkOptimizations), _ => CanApplyCategory(NetworkOptimizations));
-            ApplyInputCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Input & Gaming", InputOptimizations), _ => CanApplyCategory(InputOptimizations));
-            ApplyVisualCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Visual Effects", VisualOptimizations), _ => CanApplyCategory(VisualOptimizations));
-            ApplyStorageCommand = new RelayCommand(_ => _ = ApplyCategoryAsync("Storage & Disk", StorageOptimizations), _ => CanApplyCategory(StorageOptimizations));
+            ApplyPowerCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_PowerCategory, PowerOptimizations), _ => CanApplyCategory(PowerOptimizations));
+            ApplyServicesCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_ServicesCategory, ServiceOptimizations), _ => CanApplyCategory(ServiceOptimizations));
+            ApplyNetworkCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_NetworkCategory, NetworkOptimizations), _ => CanApplyCategory(NetworkOptimizations));
+            ApplyInputCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_InputCategory, InputOptimizations), _ => CanApplyCategory(InputOptimizations));
+            ApplyVisualCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_VisualCategory, VisualOptimizations), _ => CanApplyCategory(VisualOptimizations));
+            ApplyStorageCommand = new RelayCommand(_ => _ = ApplyCategoryAsync(Strings.CsVmTools_SystemOptimizer_StorageCategory, StorageOptimizations), _ => CanApplyCategory(StorageOptimizations));
             RefreshPreflightCommand = new RelayCommand(_ => _ = RefreshPreflightAsync());
             ExportOptimizationReportCommand = new RelayCommand(_ => _ = ExportOptimizationReportAsync(), _ => !IsLoading);
             OpenExportedReportCommand = new RelayCommand(_ => OpenExportedReport(), _ => CanOpenExportedReport);
@@ -138,7 +139,7 @@ namespace OmenCore.ViewModels
         public bool HasOperationProgress => OperationTotalSteps > 0;
         public double OperationProgressValue => OperationCurrentStep;
         public double OperationProgressMaximum => OperationTotalSteps > 0 ? OperationTotalSteps : 1;
-        public string OperationProgressText => HasOperationProgress ? $"Step {OperationCurrentStep}/{OperationTotalSteps}" : string.Empty;
+        public string OperationProgressText => HasOperationProgress ? Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ProgressStep), OperationCurrentStep, OperationTotalSteps) : string.Empty;
 
         public int ActiveOptimizationCount => _currentState?.ActiveCount ?? 0;
         public int TotalOptimizationCount => _currentState?.TotalCount ?? 0;
@@ -154,8 +155,8 @@ namespace OmenCore.ViewModels
         }
 
         public string LastVerifiedText => LastVerifiedAt.HasValue
-            ? $"Last verified {LastVerifiedAt.Value:g}"
-            : "Verification pending";
+            ? Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_LastVerified), LastVerifiedAt.Value)
+            : Strings.CsVmTools_SystemOptimizer_VerificationPending;
 
         public string VerificationSummary
         {
@@ -171,7 +172,7 @@ namespace OmenCore.ViewModels
 
         public string DriftSummaryText => _lastDriftSummary.HasDrift
             ? _lastDriftSummary.OneLinerSummary
-            : "No drift detected since last verification.";
+            : Strings.CsVmTools_SystemOptimizer_NoDrift;
 
         public string DriftWarningRollup
         {
@@ -197,7 +198,7 @@ namespace OmenCore.ViewModels
         public bool CanCopyExportedReportPath => SystemOptimizerReportActionGuard.CanCopyPath(LastExportedReportPath);
 
         public string OptimizationSummary => 
-            $"{ActiveOptimizationCount} of {TotalOptimizationCount} optimizations active";
+            Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ActiveCount), ActiveOptimizationCount, TotalOptimizationCount);
 
         public string PreflightSummary
         {
@@ -224,8 +225,8 @@ namespace OmenCore.ViewModels
         }
 
         public string PreflightRiskBannerText => PreflightHasHighRisk
-            ? $"Preflight found {PreflightHighRiskCount} High-risk optimization(s). Review before applying Gaming Max."
-            : "Preflight contains no High-risk optimizations.";
+            ? Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_HighRiskFound), PreflightHighRiskCount)
+            : Strings.CsVmTools_SystemOptimizer_NoHighRisk;
 
         // Optimization Collections
         public ObservableCollection<OptimizationItem> PowerOptimizations { get; }
@@ -263,15 +264,15 @@ namespace OmenCore.ViewModels
                     IsLoading = true;
                 }
 
-                SetStatusAction(showOverlay ? "Scanning system state" : "Refreshing optimizer state");
+                SetStatusAction(showOverlay ? Strings.CsVmTools_SystemOptimizer_ScanningState : Strings.CsVmTools_SystemOptimizer_RefreshingState);
                 
                 _currentState = await _optimizerService.VerifyStateAsync();
                 _expectedStateForDrift = _currentState;
                 LastVerifiedAt = _currentState.LastChecked;
-                VerificationSummary = "Verified against current system state";
+                VerificationSummary = Strings.CsVmTools_SystemOptimizer_StateVerified;
                 HasStateDrift = false;
                 _lastDriftSummary = new OptimizationDriftSummary();
-                DriftWarningRollup = "No drift explanations yet.";
+                DriftWarningRollup = Strings.CsVmTools_SystemOptimizer_NoDriftExplanations;
                 OnPropertyChanged(nameof(DriftSummaryText));
 
                 await RefreshPreflightAsync(showStatus: false);
@@ -309,8 +310,8 @@ namespace OmenCore.ViewModels
                 PowerOptimizations.Add(new OptimizationItem
                 {
                     Id = "power_ultimate_perf",
-                    Name = "Ultimate Performance Plan",
-                    Description = "Sets Windows power plan to Ultimate Performance for maximum CPU/GPU performance",
+                    Name = Strings.CsVmTools_SystemOptimizer_UltimatePerformance,
+                    Description = Strings.CsVmTools_SystemOptimizer_UltimatePerformanceDescription,
                     IsEnabled = _currentState.Power.UltimatePerformancePlan,
                     Risk = OptimizationRisk.Low,
                     Category = "Power",
@@ -319,8 +320,8 @@ namespace OmenCore.ViewModels
                 PowerOptimizations.Add(new OptimizationItem
                 {
                     Id = "power_gpu_scheduling",
-                    Name = "Hardware GPU Scheduling",
-                    Description = "Enables hardware-accelerated GPU scheduling (Windows 10 2004+)",
+                    Name = Strings.CsVmTools_SystemOptimizer_HardwareScheduling,
+                    Description = Strings.CsVmTools_SystemOptimizer_HardwareSchedulingDescription,
                     IsEnabled = _currentState.Power.HardwareGpuScheduling,
                     Risk = OptimizationRisk.Low,
                     Category = "Power",
@@ -329,8 +330,8 @@ namespace OmenCore.ViewModels
                 PowerOptimizations.Add(new OptimizationItem
                 {
                     Id = "power_game_mode",
-                    Name = "Game Mode",
-                    Description = "Enables Windows Game Mode for better gaming performance",
+                    Name = Strings.CsVmTools_SystemOptimizer_GameMode,
+                    Description = Strings.CsVmTools_SystemOptimizer_GameModeDescription,
                     IsEnabled = _currentState.Power.GameModeEnabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Power",
@@ -339,8 +340,8 @@ namespace OmenCore.ViewModels
                 PowerOptimizations.Add(new OptimizationItem
                 {
                     Id = "power_foreground_priority",
-                    Name = "Foreground Priority Boost",
-                    Description = "Increases CPU priority for foreground applications",
+                    Name = Strings.CsVmTools_SystemOptimizer_ForegroundPriority,
+                    Description = Strings.CsVmTools_SystemOptimizer_ForegroundPriorityDescription,
                     IsEnabled = _currentState.Power.ForegroundPriority,
                     Risk = OptimizationRisk.Low,
                     Category = "Power",
@@ -352,8 +353,8 @@ namespace OmenCore.ViewModels
                 ServiceOptimizations.Add(new OptimizationItem
                 {
                     Id = "service_telemetry",
-                    Name = "Disable Telemetry",
-                    Description = "Disables Windows telemetry data collection (DiagTrack service)",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableTelemetry,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableTelemetryDescription,
                     IsEnabled = _currentState.Services.TelemetryDisabled,
                     Risk = OptimizationRisk.Medium,
                     Category = "Services",
@@ -362,8 +363,8 @@ namespace OmenCore.ViewModels
                 ServiceOptimizations.Add(new OptimizationItem
                 {
                     Id = "service_sysmain",
-                    Name = "Disable SysMain (Superfetch)",
-                    Description = "Disables Superfetch service - recommended for SSD systems",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableSysMain,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableSysMainDescription,
                     IsEnabled = _currentState.Services.SysMainDisabled,
                     Risk = OptimizationRisk.Medium,
                     Category = "Services",
@@ -372,19 +373,19 @@ namespace OmenCore.ViewModels
                 ServiceOptimizations.Add(new OptimizationItem
                 {
                     Id = "service_search",
-                    Name = "Disable Search Indexing",
-                    Description = "Disables Windows Search indexing for lower disk/CPU usage",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableSearch,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableSearchDescription,
                     IsEnabled = _currentState.Services.SearchIndexingDisabled,
                     Risk = OptimizationRisk.Medium,
-                    Warning = "May slow down file searches",
+                    Warning = Strings.CsVmTools_SystemOptimizer_SearchWarning,
                     Category = "Services",
                     OnToggleAsync = ToggleOptimizationAsync
                 });
                 ServiceOptimizations.Add(new OptimizationItem
                 {
                     Id = "service_diagtrack",
-                    Name = "Disable Connected Experiences",
-                    Description = "Disables Connected User Experiences and Telemetry service",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableConnectedExperiences,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableConnectedExperiencesDescription,
                     IsEnabled = _currentState.Services.DiagTrackDisabled,
                     Risk = OptimizationRisk.Medium,
                     Category = "Services",
@@ -396,8 +397,8 @@ namespace OmenCore.ViewModels
                 NetworkOptimizations.Add(new OptimizationItem
                 {
                     Id = "network_tcp_nodelay",
-                    Name = "TCP No Delay",
-                    Description = "Disables TCP delayed acknowledgments for lower latency",
+                    Name = Strings.CsVmTools_SystemOptimizer_TcpNoDelay,
+                    Description = Strings.CsVmTools_SystemOptimizer_TcpNoDelayDescription,
                     IsEnabled = _currentState.Network.TcpNoDelay,
                     Risk = OptimizationRisk.Low,
                     Category = "Network",
@@ -406,8 +407,8 @@ namespace OmenCore.ViewModels
                 NetworkOptimizations.Add(new OptimizationItem
                 {
                     Id = "network_tcp_ack",
-                    Name = "TCP ACK Optimization",
-                    Description = "Optimizes TCP ACK frequency for faster responses",
+                    Name = Strings.CsVmTools_SystemOptimizer_TcpAck,
+                    Description = Strings.CsVmTools_SystemOptimizer_TcpAckDescription,
                     IsEnabled = _currentState.Network.TcpAckFrequency,
                     Risk = OptimizationRisk.Low,
                     Category = "Network",
@@ -416,8 +417,8 @@ namespace OmenCore.ViewModels
                 NetworkOptimizations.Add(new OptimizationItem
                 {
                     Id = "network_delivery_opt",
-                    Name = "Disable P2P Updates",
-                    Description = "Disables Delivery Optimization P2P sharing",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableP2p,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableP2pDescription,
                     IsEnabled = _currentState.Network.DeliveryOptimizationDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Network",
@@ -426,8 +427,8 @@ namespace OmenCore.ViewModels
                 NetworkOptimizations.Add(new OptimizationItem
                 {
                     Id = "network_nagle",
-                    Name = "Disable Nagle Algorithm",
-                    Description = "Reduces TCP buffering delay - helpful for online games",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableNagle,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableNagleDescription,
                     IsEnabled = _currentState.Network.NagleDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Network",
@@ -439,8 +440,8 @@ namespace OmenCore.ViewModels
                 InputOptimizations.Add(new OptimizationItem
                 {
                     Id = "input_mouse_accel",
-                    Name = "Disable Mouse Acceleration",
-                    Description = "Disables 'Enhance pointer precision' for 1:1 mouse movement",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableMouseAcceleration,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableMouseAccelerationDescription,
                     IsEnabled = _currentState.Input.MouseAccelerationDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Input",
@@ -449,8 +450,8 @@ namespace OmenCore.ViewModels
                 InputOptimizations.Add(new OptimizationItem
                 {
                     Id = "input_game_dvr",
-                    Name = "Disable Game DVR",
-                    Description = "Disables background game recording for better performance",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableGameDvr,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableGameDvrDescription,
                     IsEnabled = _currentState.Input.GameDvrDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Input",
@@ -459,8 +460,8 @@ namespace OmenCore.ViewModels
                 InputOptimizations.Add(new OptimizationItem
                 {
                     Id = "input_game_bar",
-                    Name = "Disable Xbox Game Bar",
-                    Description = "Disables the Xbox Game Bar overlay",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableXboxBar,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableXboxBarDescription,
                     IsEnabled = _currentState.Input.GameBarDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Input",
@@ -469,8 +470,8 @@ namespace OmenCore.ViewModels
                 InputOptimizations.Add(new OptimizationItem
                 {
                     Id = "input_fullscreen_opt",
-                    Name = "Fullscreen Optimizations",
-                    Description = "Configures fullscreen optimizations for better compatibility",
+                    Name = Strings.CsVmTools_SystemOptimizer_FullscreenOptimizations,
+                    Description = Strings.CsVmTools_SystemOptimizer_FullscreenOptimizationsDescription,
                     IsEnabled = _currentState.Input.FullscreenOptimizationsDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Input",
@@ -482,8 +483,8 @@ namespace OmenCore.ViewModels
                 VisualOptimizations.Add(new OptimizationItem
                 {
                     Id = "visual_transparency",
-                    Name = "Disable Transparency",
-                    Description = "Disables Windows transparency effects",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableTransparency,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableTransparencyDescription,
                     IsEnabled = _currentState.Visual.TransparencyDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Visual",
@@ -492,8 +493,8 @@ namespace OmenCore.ViewModels
                 VisualOptimizations.Add(new OptimizationItem
                 {
                     Id = "visual_animations",
-                    Name = "Disable Animations",
-                    Description = "Disables window animations for snappier UI",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableAnimations,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableAnimationsDescription,
                     IsEnabled = _currentState.Visual.AnimationsDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Visual",
@@ -507,8 +508,8 @@ namespace OmenCore.ViewModels
                     StorageOptimizations.Add(new OptimizationItem
                     {
                         Id = "storage_trim",
-                        Name = "TRIM for SSD",
-                        Description = "Enables TRIM command for SSD health and performance",
+                        Name = Strings.CsVmTools_SystemOptimizer_SsdTrim,
+                        Description = Strings.CsVmTools_SystemOptimizer_SsdTrimDescription,
                         IsEnabled = _currentState.Storage.TrimEnabled,
                         Risk = OptimizationRisk.Low,
                         Category = "Storage",
@@ -518,8 +519,8 @@ namespace OmenCore.ViewModels
                 StorageOptimizations.Add(new OptimizationItem
                 {
                     Id = "storage_last_access",
-                    Name = "Disable Last Access Timestamps",
-                    Description = "Disables NTFS last access time updates for lower disk activity",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableLastAccess,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableLastAccessDescription,
                     IsEnabled = _currentState.Storage.LastAccessDisabled,
                     Risk = OptimizationRisk.Low,
                     Category = "Storage",
@@ -528,11 +529,11 @@ namespace OmenCore.ViewModels
                 StorageOptimizations.Add(new OptimizationItem
                 {
                     Id = "storage_8dot3",
-                    Name = "Disable 8.3 Names",
-                    Description = "Disables legacy short filename creation",
+                    Name = Strings.CsVmTools_SystemOptimizer_DisableShortNames,
+                    Description = Strings.CsVmTools_SystemOptimizer_DisableShortNamesDescription,
                     IsEnabled = _currentState.Storage.ShortNamesDisabled,
                     Risk = OptimizationRisk.Low,
-                    Warning = "May break very old software",
+                    Warning = Strings.CsVmTools_SystemOptimizer_ShortNamesWarning,
                     Category = "Storage",
                     OnToggleAsync = ToggleOptimizationAsync
                 });
@@ -557,7 +558,7 @@ namespace OmenCore.ViewModels
                 }
 
                 item.IsApplying = true;
-                SetStatusAction(desiredState ? $"Applying {item.Name}" : $"Reverting {item.Name}");
+                SetStatusAction(desiredState ? Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyingItem), item.Name) : Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_RevertingItem), item.Name));
                 
                 OptimizationResult result;
                 
@@ -604,12 +605,8 @@ namespace OmenCore.ViewModels
             var preflight = await _optimizerService.GeneratePreflightReportAsync(includeHighRisk: true);
 
             var msgResult = MessageBox.Show(
-                "This will apply ALL gaming optimizations for maximum performance.\n\n" +
-                $"{SystemOptimizerPreflightFormatter.BuildSummary(preflight)}\n" +
-                $"{SystemOptimizerPreflightFormatter.BuildWarningRollup(preflight)}\n\n" +
-                "A system restore point will be created before making changes.\n\n" +
-                "Continue?",
-                "Apply Gaming Maximum",
+                Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_GamingMaximumPrompt), SystemOptimizerPreflightFormatter.BuildSummary(preflight), SystemOptimizerPreflightFormatter.BuildWarningRollup(preflight)),
+                Strings.CsVmTools_SystemOptimizer_GamingMaximum,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
             
@@ -624,18 +621,18 @@ namespace OmenCore.ViewModels
                 var failCount = results.Count - successCount;
                 var rebootNeeded = results.Any(r => r.RequiresReboot && r.Success);
                 
-                SetStatusDone($"Applied {successCount}/{results.Count} optimizations");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_AppliedCount), successCount, results.Count));
                 
                 if (failCount > 0)
                 {
-                    SetStatusDone($"Applied {successCount}/{results.Count} optimizations ({failCount} failed)");
+                    SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_AppliedWithFailures), successCount, results.Count, failCount));
                 }
                 
                 if (rebootNeeded)
                 {
                     var reboot = MessageBox.Show(
-                        "Some changes require a reboot to take effect.\n\nReboot now?",
-                        "Reboot Required",
+                        Strings.CsVmTools_SystemOptimizer_RebootPrompt,
+                        Strings.CsVmTools_SystemOptimizer_RebootRequired,
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
                     
@@ -651,8 +648,8 @@ namespace OmenCore.ViewModels
             {
                 _logger.Error($"Failed to apply gaming max: {ex.Message}");
                 SetStatusFailed(ex.Message);
-                MessageBox.Show($"Failed to apply optimizations:\n{ex.Message}", 
-                    "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyFailed), ex.Message),
+                    Strings.CsVmTools_SystemOptimizer_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -665,13 +662,13 @@ namespace OmenCore.ViewModels
             var pendingItems = optimizations.Where(item => !item.IsEnabled).ToList();
             if (!pendingItems.Any())
             {
-                SetStatusDone($"{categoryName} is already fully applied");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_CategoryAlreadyApplied), categoryName));
                 return;
             }
 
             var confirmation = MessageBox.Show(
-                $"This will apply {pendingItems.Count} optimization(s) in {categoryName}.\n\nContinue?",
-                $"Apply {categoryName}",
+                Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyCategoryPrompt), pendingItems.Count, categoryName),
+                Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyCategoryTitle), categoryName),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
 
@@ -692,8 +689,8 @@ namespace OmenCore.ViewModels
                 {
                     var item = pendingItems[index];
                     OperationCurrentStep = index + 1;
-                    OperationProgressLabel = $"Applying {item.Name}";
-                    SetStatusAction($"Applying {item.Name}");
+                    OperationProgressLabel = Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyingItem), item.Name);
+                    SetStatusAction(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ApplyingItem), item.Name));
 
                     var result = await _optimizerService.ApplyOptimizationAsync(item.Id);
                     if (result.Success)
@@ -708,11 +705,11 @@ namespace OmenCore.ViewModels
 
                 if (failCount > 0)
                 {
-                    SetStatusDone($"Applied {successCount}/{pendingItems.Count} items in {categoryName} ({failCount} failed)");
+                    SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_CategoryWithFailures), successCount, pendingItems.Count, categoryName, failCount));
                 }
                 else
                 {
-                    SetStatusDone($"Applied {successCount} {categoryName} optimization(s)");
+                    SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_CategoryApplied), successCount, categoryName));
                 }
 
                 await RefreshStateAsync(showOverlay: false);
@@ -734,12 +731,8 @@ namespace OmenCore.ViewModels
             var preflight = await _optimizerService.GeneratePreflightReportAsync(includeHighRisk: false);
 
             var msgResult = MessageBox.Show(
-                "This will apply recommended optimizations with minimal risk.\n\n" +
-                $"{SystemOptimizerPreflightFormatter.BuildSummary(preflight)}\n" +
-                $"{SystemOptimizerPreflightFormatter.BuildWarningRollup(preflight)}\n\n" +
-                "A system restore point will be created before making changes.\n\n" +
-                "Continue?",
-                "Apply Balanced Optimizations",
+                Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_BalancedPrompt), SystemOptimizerPreflightFormatter.BuildSummary(preflight), SystemOptimizerPreflightFormatter.BuildWarningRollup(preflight)),
+                Strings.CsVmTools_SystemOptimizer_BalancedTitle,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Information);
             
@@ -751,7 +744,7 @@ namespace OmenCore.ViewModels
                 var results = await _optimizerService.ApplyBalancedAsync();
                 
                 var successCount = results.Count(r => r.Success);
-                SetStatusDone($"Applied {successCount}/{results.Count} optimizations");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_AppliedCount), successCount, results.Count));
                 
                 await RefreshStateAsync();
             }
@@ -769,10 +762,8 @@ namespace OmenCore.ViewModels
         private async Task RevertAllAsync()
         {
             var msgResult = MessageBox.Show(
-                "This will revert ALL optimizations to Windows defaults.\n\n" +
-                "Your backed-up settings will be restored.\n\n" +
-                "Continue?",
-                "Revert All Optimizations",
+                Strings.CsVmTools_SystemOptimizer_RevertAllPrompt,
+                Strings.CsVmTools_SystemOptimizer_RevertAllTitle,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             
@@ -785,14 +776,14 @@ namespace OmenCore.ViewModels
                 var results = await _optimizerService.RevertAllAsync(cts.Token);
                 
                 var successCount = results.Count(r => r.Success);
-                SetStatusDone($"Reverted {successCount}/{results.Count} optimizations");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_RevertedCount), successCount, results.Count));
                 
                 await RefreshStateAsync();
             }
             catch (OperationCanceledException)
             {
                 _logger.Error("Revert operation timed out after 60 seconds");
-                SetStatusFailed("Revert timed out — check system state manually");
+                SetStatusFailed(Strings.CsVmTools_SystemOptimizer_RevertTimedOut);
             }
             catch (Exception ex)
             {
@@ -812,17 +803,17 @@ namespace OmenCore.ViewModels
 
         private void SetStatusAction(string action)
         {
-            StatusMessage = $"{action.Trim().TrimEnd('.')}...";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ActionInProgress), action.Trim().TrimEnd('.'));
         }
 
         private void SetStatusDone(string? details = null)
         {
-            StatusMessage = string.IsNullOrWhiteSpace(details) ? "Done" : $"Done: {details}";
+            StatusMessage = string.IsNullOrWhiteSpace(details) ? Strings.CsVmTools_SystemOptimizer_Done : Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_DoneWithDetails), details);
         }
 
         private void SetStatusFailed(string? reason)
         {
-            StatusMessage = $"Failed: {reason}";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_Failed), reason);
         }
 
         private void HandleServiceStatus(string status)
@@ -882,10 +873,10 @@ namespace OmenCore.ViewModels
                 var driftSummary = SystemOptimizerService.GetDriftExplanations(expectedState, verifiedState);
                 if (!driftSummary.HasDrift)
                 {
-                    VerificationSummary = "Verified: no drift detected";
+                    VerificationSummary = Strings.CsVmTools_SystemOptimizer_NoDriftVerified;
                     HasStateDrift = false;
                     _lastDriftSummary = driftSummary;
-                    DriftWarningRollup = "No drift explanations yet.";
+                    DriftWarningRollup = Strings.CsVmTools_SystemOptimizer_NoDriftExplanations;
                     OnPropertyChanged(nameof(DriftSummaryText));
                     return;
                 }
@@ -908,20 +899,20 @@ namespace OmenCore.ViewModels
                 _lastDriftSummary = driftSummary;
                 DriftWarningRollup = driftSummary.HasDrift
                     ? string.Join(" | ", driftSummary.DriftedItems.Take(3).Select(d => d.Explanation))
-                    : "No drift explanations yet.";
+                    : Strings.CsVmTools_SystemOptimizer_NoDriftExplanations;
                 OnPropertyChanged(nameof(DriftSummaryText));
 
                 HasStateDrift = driftSummary.HasDrift;
                 VerificationSummary = HasStateDrift
-                    ? $"Drift detected: {string.Join(", ", driftSummary.DriftedItems.Select(d => d.Name).Take(3))}"
-                    : $"Verified: auto-corrected {autoCorrectionResults.Count(result => result.Success)} service setting(s)";
+                    ? Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_DriftDetected), string.Join(", ", driftSummary.DriftedItems.Select(d => d.Name).Take(3)))
+                    : Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_AutoCorrected), autoCorrectionResults.Count(result => result.Success));
 
                 await RefreshPreflightAsync(showStatus: false);
             }
             catch (Exception ex)
             {
                 _logger.Error($"Background optimizer verification failed: {ex.Message}");
-                VerificationSummary = "Verification failed";
+                VerificationSummary = Strings.CsVmTools_SystemOptimizer_VerificationFailed;
             }
         }
 
@@ -931,7 +922,7 @@ namespace OmenCore.ViewModels
             {
                 if (showStatus)
                 {
-                    SetStatusAction("Refreshing optimizer preflight");
+                    SetStatusAction(Strings.CsVmTools_SystemOptimizer_RefreshingPreflight);
                 }
 
                 var report = await _optimizerService.GeneratePreflightReportAsync(includeHighRisk: true);
@@ -942,7 +933,7 @@ namespace OmenCore.ViewModels
 
                 if (showStatus)
                 {
-                    SetStatusDone("Preflight updated");
+                    SetStatusDone(Strings.CsVmTools_SystemOptimizer_PreflightUpdated);
                 }
             }
             catch (Exception ex)
@@ -950,7 +941,7 @@ namespace OmenCore.ViewModels
                 _logger.Error($"Failed to refresh preflight: {ex.Message}");
                 if (showStatus)
                 {
-                    SetStatusFailed($"Preflight refresh failed: {ex.Message}");
+                    SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_PreflightFailed), ex.Message));
                 }
             }
         }
@@ -959,21 +950,21 @@ namespace OmenCore.ViewModels
         {
             try
             {
-                SetStatusAction("Exporting optimization report");
+                SetStatusAction(Strings.CsVmTools_SystemOptimizer_ExportingReport);
                 var exportPath = await _optimizerService.ExportOptimizationReportAsync(_expectedStateForDrift);
                 if (string.IsNullOrWhiteSpace(exportPath))
                 {
-                    SetStatusFailed("Could not export optimization report");
+                    SetStatusFailed(Strings.CsVmTools_SystemOptimizer_CannotExportReport);
                     return;
                 }
 
                 LastExportedReportPath = exportPath;
-                SetStatusDone($"Report exported: {exportPath}");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ReportExported), exportPath));
             }
             catch (Exception ex)
             {
                 _logger.Error($"Failed to export optimization report: {ex.Message}");
-                SetStatusFailed($"Report export failed: {ex.Message}");
+                SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_ReportExportFailed), ex.Message));
             }
         }
 
@@ -982,7 +973,7 @@ namespace OmenCore.ViewModels
             var path = SystemOptimizerReportActionGuard.NormalizePath(LastExportedReportPath);
             if (!SystemOptimizerReportActionGuard.CanOpenReport(path))
             {
-                SetStatusFailed("Report file not found");
+                SetStatusFailed(Strings.CsVmTools_SystemOptimizer_ReportMissing);
                 return;
             }
 
@@ -992,12 +983,12 @@ namespace OmenCore.ViewModels
                 {
                     UseShellExecute = true
                 });
-                SetStatusDone("Opened exported report");
+                SetStatusDone(Strings.CsVmTools_SystemOptimizer_ReportOpened);
             }
             catch (Exception ex)
             {
                 _logger.Error($"Failed to open optimization report: {ex.Message}");
-                SetStatusFailed($"Could not open report: {ex.Message}");
+                SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_CannotOpenReport), ex.Message));
             }
         }
 
@@ -1006,19 +997,19 @@ namespace OmenCore.ViewModels
             var path = SystemOptimizerReportActionGuard.NormalizePath(LastExportedReportPath);
             if (!SystemOptimizerReportActionGuard.CanCopyPath(path))
             {
-                SetStatusFailed("No report path to copy");
+                SetStatusFailed(Strings.CsVmTools_SystemOptimizer_NoReportPath);
                 return;
             }
 
             try
             {
                 Clipboard.SetText(path);
-                SetStatusDone("Copied report path to clipboard");
+                SetStatusDone(Strings.CsVmTools_SystemOptimizer_ReportPathCopied);
             }
             catch (Exception ex)
             {
                 _logger.Error($"Failed to copy report path: {ex.Message}");
-                SetStatusFailed($"Could not copy report path: {ex.Message}");
+                SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_SystemOptimizer_CannotCopyReportPath), ex.Message));
             }
         }
 
@@ -1240,10 +1231,10 @@ namespace OmenCore.ViewModels
 
         public string RiskText => Risk switch
         {
-            OptimizationRisk.Low => "Low Risk",
-            OptimizationRisk.Medium => "Medium Risk",
-            OptimizationRisk.High => "High Risk",
-            _ => "Unknown"
+            OptimizationRisk.Low => Strings.CsVmTools_SystemOptimizer_LowRisk,
+            OptimizationRisk.Medium => Strings.CsVmTools_SystemOptimizer_MediumRisk,
+            OptimizationRisk.High => Strings.CsVmTools_SystemOptimizer_HighRisk,
+            _ => Strings.CsVmTools_SystemOptimizer_UnknownRisk
         };
 
         public string RiskColor => Risk switch

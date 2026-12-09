@@ -10,6 +10,7 @@ using System.Windows.Media.Animation;
 using OmenCore.Controls;
 using OmenCore.Utils;
 using OmenCore.ViewModels;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -634,7 +635,7 @@ namespace OmenCore.Views
                     {
                         new TextBlock
                         {
-                            Text = $"Failed to load the {tabName} tab.",
+                            Text = string.Format(Strings.CsTray_TabLoadFailure, tabName),
                             FontSize = 15,
                             FontWeight = FontWeights.SemiBold,
                             Foreground = Brushes.White,

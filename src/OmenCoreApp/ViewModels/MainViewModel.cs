@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using OmenCore.Hardware;
 using OmenCore.Models;
 using OmenCore.Services;
@@ -484,9 +485,9 @@ namespace OmenCore.ViewModels
         private bool _monitoringLowOverhead;
         private bool _monitoringInitialized;
         private bool _restorePointInProgress;
-        private string _restorePointStatus = "No restore point created";
+        private string _restorePointStatus = Strings.CsVmCore_MainRestorePointNone;
         private bool _cleanupInProgress;
-        private string _cleanupStatus = "Status: Not checked";
+        private string _cleanupStatus = Strings.CsVmCore_CleanupNotChecked;
         private bool _cleanupRemoveStorePackage = true;
         private bool _cleanupRemoveLegacyInstallers = true;
         private bool _cleanupRemoveRegistry = true;
@@ -518,7 +519,7 @@ namespace OmenCore.ViewModels
         /// <summary>
         /// The active fan control backend (for UI display).
         /// </summary>
-        public string FanBackend { get; private set; } = "Detecting...";
+        public string FanBackend { get; private set; } = Strings.CsVmCore_Detecting;
         
         /// <summary>
         /// The active EC access backend (PawnIO when direct EC access is available).
@@ -576,8 +577,8 @@ namespace OmenCore.ViewModels
         /// Monitoring diagnostics line indicating whether a model-specific CPU temperature override is active.
         /// </summary>
         public string CpuTempOverrideDiagnosticText => _wmiBiosMonitor?.IsModelCpuTempOverrideActive == true
-            ? $"Model override active (GitHub #78): worker CPU sensor prioritized for {_wmiBiosMonitor.ModelName}"
-            : "Model override inactive: standard WMI/ACPI CPU temperature path";
+            ? Strings.Format(nameof(Strings.CsVmCore_MainCpuSensorOverride), _wmiBiosMonitor.ModelName)
+            : Strings.CsVmCore_MainCpuSensorStandard;
 
         /// <summary>
         /// Power automation service for AC/Battery profile switching.
@@ -640,8 +641,8 @@ namespace OmenCore.ViewModels
         }
 
         public string FanPerformanceLinkStatus => IsFanPerformanceLinked
-            ? "Linked: fan follows performance"
-            : "Decoupled: fan independent";
+            ? Strings.CsVmCore_MainFanLinked
+            : Strings.CsVmCore_MainFanDecoupled;
 
         /// <summary>
         /// Re-applies the Settings > Notifications toggles to the live NotificationService.
@@ -667,8 +668,8 @@ namespace OmenCore.ViewModels
             if (_dashboard != null)
             {
                 _dashboard.ModeLinkStatus = linked
-                    ? "Linked: fan follows performance"
-                    : "Decoupled: fan independent";
+                    ? Strings.CsVmCore_MainFanLinked
+                    : Strings.CsVmCore_MainFanDecoupled;
             }
         }
         
@@ -838,15 +839,15 @@ namespace OmenCore.ViewModels
         {
             if (sample == null)
             {
-                return "CPU telemetry unavailable";
+                return Strings.CsVmCore_CpuTelemetryUnavailable;
             }
 
             return sample.CpuTemperatureState switch
             {
-                TelemetryDataState.Unavailable => $"Unavailable • {sample.CpuLoadPercent:F0}% load",
-                TelemetryDataState.Stale => $"{(sample.CpuTemperatureC > 0 ? $"{sample.CpuTemperatureC:F0}°C (stale)" : "Stale")} • {sample.CpuLoadPercent:F0}% load",
-                TelemetryDataState.Invalid => $"Invalid • {sample.CpuLoadPercent:F0}% load",
-                _ => $"{(sample.CpuTemperatureC > 0 ? $"{sample.CpuTemperatureC:F0}°C" : "—°C")} • {sample.CpuLoadPercent:F0}% load"
+                TelemetryDataState.Unavailable => Strings.Format(nameof(Strings.CsVmCore_MainCpuUnavailableLoad), sample.CpuLoadPercent),
+                TelemetryDataState.Stale => Strings.Format(nameof(Strings.CsVmCore_MainCpuStaleLoad), (sample.CpuTemperatureC > 0 ? $"{sample.CpuTemperatureC:F0}°C (stale)" : "Stale"), sample.CpuLoadPercent),
+                TelemetryDataState.Invalid => Strings.Format(nameof(Strings.CsVmCore_MainCpuInvalidLoad), sample.CpuLoadPercent),
+                _ => Strings.Format(nameof(Strings.CsVmCore_DashboardCpuSummaryLoad), (sample.CpuTemperatureC > 0 ? $"{sample.CpuTemperatureC:F0}°C" : "—°C"), sample.CpuLoadPercent)
             };
         }
 
@@ -854,23 +855,23 @@ namespace OmenCore.ViewModels
         {
             if (sample == null)
             {
-                return "GPU telemetry unavailable";
+                return Strings.CsVmCore_GpuTelemetryUnavailable;
             }
 
             return sample.GpuTemperatureState == TelemetryDataState.Inactive
-                ? $"dGPU idle • {sample.GpuLoadPercent:F0}% load{(sample.GpuVramUsageMb > 0 ? $" • {sample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}"
-                : $"{(sample.GpuTemperatureC > 0 ? $"{sample.GpuTemperatureC:F0}°C" : "—°C")} • {sample.GpuLoadPercent:F0}% load{(sample.GpuVramUsageMb > 0 ? $" • {sample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}";
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardGpuIdleSummary), sample.GpuLoadPercent, (sample.GpuVramUsageMb > 0 ? $" • {sample.GpuVramUsageMb:F0} MB VRAM" : string.Empty))
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardGpuSummaryLoad), (sample.GpuTemperatureC > 0 ? $"{sample.GpuTemperatureC:F0}°C" : "—°C"), sample.GpuLoadPercent, (sample.GpuVramUsageMb > 0 ? $" • {sample.GpuVramUsageMb:F0} MB VRAM" : string.Empty));
         }
 
         private static string BuildMemorySummary(MonitoringSample? sample)
-            => sample == null ? "Memory telemetry unavailable" : $"{sample.RamUsageGb:F1} / {sample.RamTotalGb:F0} GB";
+            => sample == null ? Strings.CsVmCore_MemoryTelemetryUnavailable : $"{sample.RamUsageGb:F1} / {sample.RamTotalGb:F0} GB";
 
         private static string BuildStorageSummary(MonitoringSample? sample)
-            => sample == null ? "Storage telemetry unavailable" : $"SSD {(sample.SsdTemperatureC > 0 ? $"{sample.SsdTemperatureC:F0}°C" : "—°C")} • {sample.DiskUsagePercent:F0}% active";
+            => sample == null ? Strings.CsVmCore_StorageTelemetryUnavailable : Strings.Format(nameof(Strings.CsVmCore_MainStorageSummary), (sample.SsdTemperatureC > 0 ? $"{sample.SsdTemperatureC:F0}°C" : "—°C"), sample.DiskUsagePercent);
 
         private static string BuildCpuClockSummary(MonitoringSample? sample)
             => sample == null || sample.CpuCoreClocksMhz.Count == 0
-                ? "Per-core clocks unavailable"
+                ? Strings.CsVmCore_CoreClocksUnavailable
                 : string.Join(", ", sample.CpuCoreClocksMhz.Select((c, i) => $"C{i + 1}:{c:F0}MHz"));
 
         private static double SanitizeRange(double candidate, double fallback, double min, double max)
@@ -958,7 +959,7 @@ namespace OmenCore.ViewModels
                     OnPropertyChanged(nameof(MonitoringGraphsVisible));
                     if (_monitoringInitialized)
                     {
-                        PushEvent(value ? "Low overhead monitoring enabled" : "Full monitoring telemetry enabled");
+                        PushEvent(value ? Strings.CsVmCore_MainLowOverheadEnabled : Strings.CsVmCore_MainFullMonitoringEnabled);
                     }
                 }
             }
@@ -1077,7 +1078,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string LogsToggleText => LogsCollapsed ? "Show activity log" : "Hide activity log";
+        public string LogsToggleText => LogsCollapsed ? Strings.CsVmCore_MainShowActivityLog : Strings.CsVmCore_MainHideActivityLog;
 
         public bool RestorePointInProgress
         {
@@ -2361,7 +2362,7 @@ namespace OmenCore.ViewModels
                     operation: "OpenGameProfileManager",
                     message: "Failed to open game profile manager",
                     ex: ex);
-                MessageBox.Show($"Failed to open profile manager: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmCore_MainOpenProfileManagerFailed), ex.Message), Strings.CsVmCore_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -2476,7 +2477,7 @@ namespace OmenCore.ViewModels
             FanPresets.Add(preset);
             _config.FanPresets.Add(preset);
             _configService.Save(_config);
-            PushEvent($"Custom preset '{preset.Name}' saved");
+            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainCustomPresetSaved), preset.Name));
         }
 
         private async Task ApplyLightingProfile()
@@ -2493,7 +2494,7 @@ namespace OmenCore.ViewModels
             {
                 await _corsairDeviceService.SyncWithThemeAsync(SelectedLightingProfile);
             }
-            PushEvent($"Lighting profile '{SelectedLightingProfile.Name}' pushed");
+            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainLightingProfileApplied), SelectedLightingProfile.Name));
         }
 
         /// <summary>
@@ -2530,7 +2531,7 @@ namespace OmenCore.ViewModels
                 await _corsairDeviceService.SyncWithThemeAsync(profile);
             }
 
-            PushEvent($"Lighting profile '{profile.Name}' pushed by a performance mode");
+            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainLightingProfileAppliedByMode), profile.Name));
         }
 
         private void RestoreDefaults()
@@ -2539,7 +2540,7 @@ namespace OmenCore.ViewModels
             _keyboardLightingService.RestoreDefaults();
             _fanService.ApplyPreset(FanPresets.First());
             GamingModeActive = false;
-            PushEvent("Defaults restored");
+            PushEvent(Strings.CsVmCore_MainDefaultsRestored);
         }
 
         private void ReloadConfiguration()
@@ -2548,7 +2549,7 @@ namespace OmenCore.ViewModels
             // points at (see ConfigurationService), so no manual field-by-field copy is needed.
             _configService.Load();
             HydrateCollections();
-            PushEvent("Configuration reloaded");
+            PushEvent(Strings.CsVmCore_MainConfigurationReloaded);
         }
 
         private void OpenConfigFolder()
@@ -2580,30 +2581,30 @@ namespace OmenCore.ViewModels
         {
             RestorePointInProgress = true;
             var label = $"OmenCore safeguard {DateTime.Now:yyyy-MM-dd HH:mm}";
-            RestorePointStatus = "Creating restore point...";
+            RestorePointStatus = Strings.CsVmCore_MainCreatingRestorePoint;
             try
             {
                 var result = await _systemRestoreService.CreateRestorePointAsync(label);
                 if (result.Success)
                 {
-                    RestorePointStatus = $"Restore point #{result.SequenceNumber} created";
-                    PushEvent("System restore point created");
+                    RestorePointStatus = Strings.Format(nameof(Strings.CsVmCore_MainRestorePointCreatedNumber), result.SequenceNumber);
+                    PushEvent(Strings.CsVmCore_MainRestorePointCreated);
                 }
                 else
                 {
-                    RestorePointStatus = $"Restore point failed: {result.Message}";
-                    PushEvent("Restore point creation failed");
+                    RestorePointStatus = Strings.Format(nameof(Strings.CsVmCore_MainRestorePointFailedDetail), result.Message);
+                    PushEvent(Strings.CsVmCore_MainRestorePointFailed);
                 }
             }
             catch (Exception ex)
             {
-                RestorePointStatus = $"Restore point failed: {ex.Message}";
+                RestorePointStatus = Strings.Format(nameof(Strings.CsVmCore_MainRestorePointFailedDetail), ex.Message);
                 _logging.ErrorWithContext(
                     component: "MainViewModel",
                     operation: "CreateRestorePointAsync",
                     message: "Unhandled restore point failure",
                     ex: ex);
-                PushEvent("Restore point creation failed");
+                PushEvent(Strings.CsVmCore_MainRestorePointFailed);
             }
             finally
             {
@@ -2614,7 +2615,7 @@ namespace OmenCore.ViewModels
         private async Task RunOmenCleanupAsync()
         {
             CleanupInProgress = true;
-            CleanupStatus = CleanupDryRun ? "Running cleanup dry run..." : "Removing OMEN Gaming Hub...";
+            CleanupStatus = CleanupDryRun ? Strings.CsVmCore_MainCleanupDryRun : Strings.CsVmCore_MainCleanupRemovingOgh;
             OmenCleanupSteps.Clear();
             
             // Skip restore point for dry run
@@ -2622,46 +2623,43 @@ namespace OmenCore.ViewModels
             {
                 // Automatically attempt to create restore point before cleanup
                 _logging.Info("Attempting to create restore point before OGH cleanup...");
-                CleanupStatus = "Creating restore point...";
-                OmenCleanupSteps.Add("Creating system restore point...");
+                CleanupStatus = Strings.CsVmCore_MainCreatingRestorePoint;
+                OmenCleanupSteps.Add(Strings.CsVmCore_MaintenanceRestorePointCreating);
                 
                 var restoreResult = await _systemRestoreService.CreateRestorePointAsync("OmenCore - Before OGH Cleanup");
                 
                 if (!restoreResult.Success)
                 {
                     _logging.Warn($"Restore point creation failed: {restoreResult.Message}");
-                    OmenCleanupSteps.Add($"⚠ Restore point failed: {restoreResult.Message}");
+                    OmenCleanupSteps.Add(Strings.Format(nameof(Strings.CsVmCore_MainCleanupRestoreFailed), restoreResult.Message));
                     
                     // Ask user if they want to continue anyway
                     var continueAnyway = System.Windows.MessageBox.Show(
-                        $"System Restore point creation failed:\n{restoreResult.Message}\n\n" +
-                        "This is often because System Restore is disabled on your system.\n\n" +
-                        "Do you want to continue with the cleanup anyway?\n\n" +
-                        "Note: Without a restore point, you cannot easily undo the cleanup.",
-                        "Restore Point Failed - OmenCore",
+                        Strings.Format(nameof(Strings.CsVmCore_MainCleanupNoRestorePrompt), restoreResult.Message),
+                        Strings.CsVmCore_MainCleanupNoRestoreTitle,
                         System.Windows.MessageBoxButton.YesNo,
                         System.Windows.MessageBoxImage.Warning);
                     
                     if (continueAnyway != System.Windows.MessageBoxResult.Yes)
                     {
-                        CleanupStatus = "⚠ Cleanup cancelled - no restore point";
-                        OmenCleanupSteps.Add("Cleanup cancelled by user");
+                        CleanupStatus = Strings.CsVmCore_MainCleanupCancelledNoRestore;
+                        OmenCleanupSteps.Add(Strings.CsVmCore_MainCleanupCancelledByUser);
                         _logging.Info("OGH cleanup cancelled by user due to restore point failure");
-                        PushEvent("OGH cleanup cancelled");
+                        PushEvent(Strings.CsVmCore_MainOghCleanupCancelled);
                         CleanupInProgress = false;
                         return;
                     }
                     
                     _logging.Info("User chose to continue cleanup without restore point");
-                    OmenCleanupSteps.Add("Continuing without restore point (user confirmed)");
+                    OmenCleanupSteps.Add(Strings.CsVmCore_MainCleanupContinueWithoutRestore);
                 }
                 else
                 {
                     _logging.Info($"✓ Restore point created (sequence: {restoreResult.SequenceNumber})");
-                    OmenCleanupSteps.Add($"✓ Restore point created (#{restoreResult.SequenceNumber})");
+                    OmenCleanupSteps.Add(Strings.Format(nameof(Strings.CsVmCore_MainCleanupRestoreCreated), restoreResult.SequenceNumber));
                 }
                 
-                CleanupStatus = "Removing OMEN Gaming Hub...";
+                CleanupStatus = Strings.CsVmCore_MainCleanupRemovingOgh;
             }
             
             // Subscribe to real-time progress updates
@@ -2695,24 +2693,24 @@ namespace OmenCore.ViewModels
 
                 if (result.Success)
                 {
-                    CleanupStatus = CleanupDryRun ? "✓ Dry run completed" : "✓ OMEN Gaming Hub removed";
-                    PushEvent(CleanupDryRun ? "OMEN cleanup dry run completed" : "OMEN Gaming Hub cleanup complete");
+                    CleanupStatus = CleanupDryRun ? Strings.CsVmCore_MainCleanupDryRunDone : Strings.CsVmCore_MainCleanupOghRemoved;
+                    PushEvent(CleanupDryRun ? Strings.CsVmCore_MainCleanupOghDryRunDone : Strings.CsVmCore_MainCleanupOghDone);
                 }
                 else
                 {
-                    CleanupStatus = "⚠ Cleanup finished with errors";
-                    PushEvent("OMEN cleanup completed with errors");
+                    CleanupStatus = Strings.CsVmCore_MainCleanupErrorsIcon;
+                    PushEvent(Strings.CsVmCore_MainCleanupErrors);
                 }
             }
             catch (Exception ex)
             {
-                CleanupStatus = $"✗ Cleanup failed: {ex.Message}";
+                CleanupStatus = Strings.Format(nameof(Strings.CsVmCore_MainCleanupFailedDetail), ex.Message);
                 _logging.ErrorWithContext(
                     component: "MainViewModel",
                     operation: "RunOmenCleanupAsync",
                     message: "OMEN cleanup failed",
                     ex: ex);
-                PushEvent("OMEN cleanup failed");
+                PushEvent(Strings.CsVmCore_MainCleanupFailed);
             }
             finally
             {
@@ -2899,7 +2897,7 @@ namespace OmenCore.ViewModels
                 if (_logitechDeviceService != null)
                 {
                     await _logitechDeviceService.DiscoverAsync();
-                    PushEvent($"Discovered {_logitechDeviceService.Devices.Count} Logitech device(s)");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainLogitechDeviceCount), _logitechDeviceService.Devices.Count));
                 }
 
                 // Initialize Lighting sub-ViewModel after async services are ready.
@@ -3013,7 +3011,7 @@ namespace OmenCore.ViewModels
         {
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+                Filter = Strings.CsVmCore_JsonFileFilter,
                 DefaultExt = "json",
                 FileName = $"OmenCore_Config_{DateTime.Now:yyyyMMdd_HHmmss}.json"
             };
@@ -3024,7 +3022,7 @@ namespace OmenCore.ViewModels
                 {
                     _configService.ExportConfiguration(dialog.FileName, _config);
                     _logging.Info($"Configuration exported to: {dialog.FileName}");
-                    PushEvent($"✓ Configuration exported successfully");
+                    PushEvent(Strings.CsVmCore_MainConfigExported);
                 }
                 catch (Exception ex)
                 {
@@ -3033,7 +3031,7 @@ namespace OmenCore.ViewModels
                         operation: "ExportConfigurationAsync",
                         message: "Failed to export configuration",
                         ex: ex);
-                    PushEvent($"✗ Export failed: {ex.Message}");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainConfigExportFailed), ex.Message));
                 }
             }
             await Task.CompletedTask;
@@ -3043,7 +3041,7 @@ namespace OmenCore.ViewModels
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+                Filter = Strings.CsVmCore_JsonFileFilter,
                 DefaultExt = "json"
             };
 
@@ -3055,7 +3053,7 @@ namespace OmenCore.ViewModels
                     if (!_configService.ValidateConfiguration(dialog.FileName))
                     {
                         _logging.Warn("Invalid configuration file format");
-                        PushEvent($"✗ Import failed: Invalid file format");
+                        PushEvent(Strings.CsVmCore_MainConfigInvalidImport);
                         return;
                     }
 
@@ -3064,12 +3062,12 @@ namespace OmenCore.ViewModels
                     {
                         _configService.Save(importedConfig);
                         _logging.Info($"Configuration imported from: {dialog.FileName}");
-                        PushEvent($"✓ Configuration imported - Restart recommended");
+                        PushEvent(Strings.CsVmCore_MainConfigImported);
                         
                         // Notify user to restart
                         MessageBox.Show(
-                            "Configuration imported successfully!\n\nPlease restart OmenCore for all changes to take effect.",
-                            "Import Complete",
+                            Strings.CsVmCore_MainConfigImportSuccess,
+                            Strings.CsVmCore_ImportComplete,
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -3081,7 +3079,7 @@ namespace OmenCore.ViewModels
                         operation: "ImportConfigurationAsync",
                         message: "Failed to import configuration",
                         ex: ex);
-                    PushEvent($"✗ Import failed: {ex.Message}");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainConfigImportFailed), ex.Message));
                 }
             }
             await Task.CompletedTask;
@@ -3118,13 +3116,13 @@ namespace OmenCore.ViewModels
                     try { Clipboard.SetText(clipboardText); } catch { _logging.Warn("Clipboard unavailable for ReportModel"); }
 
                     _logging.Info($"ReportModel: diagnostics exported to {exportedPath} and model info copied to clipboard (Model={model})");
-                    PushEvent("✓ Diagnostics bundle created and model info copied to clipboard");
+                    PushEvent(Strings.CsVmCore_MainReportCopied);
 
                     if (Application.Current != null)
                     {
                         MessageBox.Show(
-                            $"Diagnostics bundle created and model info copied to clipboard.\n\nModel: {model}\nPath: {exportedPath}",
-                            "Report Model",
+                            Strings.Format(nameof(Strings.CsVmCore_MainReportCreatedDetail), model, exportedPath),
+                            Strings.CsVmCore_MainReportModelTitle,
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -3132,9 +3130,9 @@ namespace OmenCore.ViewModels
                 else
                 {
                     _logging.Warn("ReportModel: diagnostics export returned no path");
-                    PushEvent("✗ Report model failed: export error");
+                    PushEvent(Strings.CsVmCore_MainReportExportError);
                     if (Application.Current != null)
-                        MessageBox.Show("Failed to create diagnostics bundle.", "Report Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        MessageBox.Show(Strings.CsVmCore_MainReportBundleFailed, Strings.CsVmCore_MainReportErrorTitle, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)
@@ -3144,9 +3142,9 @@ namespace OmenCore.ViewModels
                     operation: "ReportModelAsync",
                     message: "ReportModel failed",
                     ex: ex);
-                PushEvent($"✗ Report model failed: {ex.Message}");
+                PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainReportFailedDetail), ex.Message));
                 if (Application.Current != null)
-                    MessageBox.Show($"Failed to create diagnostics bundle: {ex.Message}", "Report Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(Strings.Format(nameof(Strings.CsVmCore_MainReportBundleFailedDetail), ex.Message), Strings.CsVmCore_MainReportErrorTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             }
 
             await Task.CompletedTask;
@@ -3159,12 +3157,12 @@ namespace OmenCore.ViewModels
             {
                 try { Clipboard.SetText(path); } catch { _logging.Warn("Clipboard unavailable for telemetry export"); }
                 _logging.Info($"Telemetry exported to: {path}");
-                PushEvent("✓ Telemetry exported");
+                PushEvent(Strings.CsVmCore_MainTelemetryExported);
             }
             else
             {
                 _logging.Warn("Telemetry export failed");
-                PushEvent("✗ Telemetry export failed");
+                PushEvent(Strings.CsVmCore_MainTelemetryExportFailed);
             }
             await Task.CompletedTask;
         }
@@ -3178,7 +3176,7 @@ namespace OmenCore.ViewModels
                 if (skipWhenSafeMode && _safeModeActive)
                 {
                     _logging.Warn($"Tray action '{actionName}' blocked: Startup Safe Mode active");
-                    Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent($"🛡 Safe Mode blocked tray write: {actionName}"));
+                    Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainTraySafeBlocked), actionName)));
                     return;
                 }
 
@@ -3216,7 +3214,7 @@ namespace OmenCore.ViewModels
                 _safeModeResetTimer?.Dispose();
                 _safeModeResetTimer = null;
                 _logging.Info("🛡 Startup Safe Mode deactivated — monitoring recovered to Healthy");
-                Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent("🛡 Safe Mode lifted — monitoring healthy"));
+                Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent(Strings.CsVmCore_MainSafeModeHealthy));
                 return;
             }
 
@@ -3244,7 +3242,7 @@ namespace OmenCore.ViewModels
             {
                 _safeModeActive = true;
                 _logging.Warn($"🛡 Startup Safe Mode activated (status={status}, timeouts={_hardwareMonitoringService.ConsecutiveTimeouts})");
-                Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent("🛡 Startup Safe Mode active — hardware write actions are temporarily restricted"));
+                Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent(Strings.CsVmCore_MainStartupSafeMode));
 
                 // Schedule automatic reset after the remaining startup window elapses
                 var remainingMs = Math.Max(5000, (windowSeconds - elapsed.TotalSeconds) * 1000);
@@ -3254,7 +3252,7 @@ namespace OmenCore.ViewModels
                     {
                         _safeModeActive = false;
                         _logging.Info($"🛡 Startup Safe Mode auto-expired after startup window ({windowSeconds}s)");
-                        Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent("🛡 Safe Mode expired — startup window complete"));
+                        Application.Current?.Dispatcher?.BeginInvoke(() => PushEvent(Strings.CsVmCore_MainStartupSafeModeEnded));
                     }
                 }, null, (int)remainingMs, System.Threading.Timeout.Infinite);
             }
@@ -3285,18 +3283,18 @@ namespace OmenCore.ViewModels
                             await dispatcher.InvokeAsync(() =>
                             {
                                 var failedModeName = targetPreset.IsBuiltIn ? mode : targetPreset.Name;
-                                PushEvent($"Fan mode failed: {failedModeName}");
-                                var warningMessage = $"Could not apply {failedModeName}. Check Diagnostics for backend state.";
+                                PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainFanModeFailed), failedModeName));
+                                var warningMessage = Strings.Format(nameof(Strings.CsVmCore_MainFanModeFailedDiagnostics), failedModeName);
                                 if (IsVictus16S0Model())
                                 {
-                                    warningMessage = $"Could not apply {failedModeName}. Victus 16-s0 models may require firmware-path validation; run Diagnostics and share report + WMI logs in guide format.";
+                                    warningMessage = Strings.Format(nameof(Strings.CsVmCore_MainFanModeFailedVictus16), failedModeName);
                                 }
                                 else if (IsVictusModel())
                                 {
-                                    warningMessage = $"Could not apply {failedModeName}. On Victus models, share Diagnostics output in guide format so backend mapping can be verified.";
+                                    warningMessage = Strings.Format(nameof(Strings.CsVmCore_MainFanModeFailedVictus), failedModeName);
                                 }
 
-                                _notificationService.ShowWarning("Fan Mode", warningMessage);
+                                _notificationService.ShowWarning(Strings.CsVmCore_FanModeTitle, warningMessage);
                             });
                         }
                         return;
@@ -3317,7 +3315,7 @@ namespace OmenCore.ViewModels
                             // relaunch.
                             FanControl?.SelectPresetByNameNoApplyAndSave(confirmedModeName);
                             CurrentFanMode = confirmedModeName;
-                            PushEvent($"🌀 Fan mode: {confirmedModeName}");
+                            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainFanModeChanged), confirmedModeName));
                             _notificationService.ShowFanModeChanged(confirmedModeName, "Quick Access");
                         });
                     }
@@ -3328,8 +3326,8 @@ namespace OmenCore.ViewModels
                     {
                         await dispatcher.InvokeAsync(() =>
                         {
-                            PushEvent($"⚠ Fan mode request ignored: preset not found for {mode}");
-                            _notificationService.ShowWarning("Fan Mode", $"Could not resolve preset for {mode}.");
+                            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainFanPresetIgnored), mode));
+                            _notificationService.ShowWarning(Strings.CsVmCore_FanModeTitle, Strings.Format(nameof(Strings.CsVmCore_MainFanPresetNotFound), mode));
                         });
                     }
                 }
@@ -3495,7 +3493,7 @@ namespace OmenCore.ViewModels
                         var confirmedMode = _performanceModeService.GetCurrentMode() ?? mode;
                         CurrentPerformanceMode = confirmedMode;
                         General?.SyncRuntimeState(confirmedMode, CurrentFanMode);
-                        PushEvent($"⚡ Performance: {confirmedMode}");
+                        PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainPerformanceChanged), confirmedMode));
                     });
                 }
             });
@@ -3591,7 +3589,7 @@ namespace OmenCore.ViewModels
                         if (gpuBoostLevel != null && _systemControl?.GpuPowerBoostAvailable == true)
                             _systemControl.GpuPowerBoostLevel = gpuBoostLevel;
                         ShowHotkeyOsd("Profile", profile, "Tray");
-                        PushEvent($"🎮 Profile: {profile} (fan: {confirmedFanMode})");
+                        PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainProfileChanged), profile, confirmedFanMode));
                     });
                 }
             });
@@ -3645,8 +3643,8 @@ namespace OmenCore.ViewModels
                             SystemControl.GpuPowerBoostLevel = level;
                             SystemControl.ApplyGpuPowerBoostCommand?.Execute(null);
                             CurrentGpuPowerLevel = level;
-                            PushEvent($"⚡ GPU Power: {level}");
-                            _notificationService.ShowInfo("GPU Power", $"Set to {level}");
+                            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainGpuPowerChanged), level));
+                            _notificationService.ShowInfo(Strings.CsVmCore_MainGpuPowerTitle, Strings.Format(nameof(Strings.CsVmCore_MainGpuPowerSet), level));
                         }
                     });
                 }
@@ -3677,8 +3675,8 @@ namespace OmenCore.ViewModels
                             };
                             await _keyboardLightingService.SetBrightness(brightness);
                             CurrentKeyboardBrightness = level;
-                            string levelName = level switch { 0 => "Off", 1 => "Low", 2 => "Medium", _ => "High" };
-                            PushEvent($"💡 Keyboard: {levelName}");
+                            string levelName = level switch { 0 => Strings.CsVmCore_KeyboardBacklightOff, 1 => Strings.CsVmCore_KeyboardBacklightLow, 2 => Strings.CsVmCore_KeyboardBacklightMedium, _ => Strings.CsVmCore_KeyboardBacklightHigh };
+                            PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainBacklightChanged), levelName));
                         }
                     }
                     else
@@ -3696,8 +3694,8 @@ namespace OmenCore.ViewModels
                                 };
                                 await _keyboardLightingService.SetBrightness(brightness);
                                 CurrentKeyboardBrightness = level;
-                                string levelName = level switch { 0 => "Off", 1 => "Low", 2 => "Medium", _ => "High" };
-                                PushEvent($"💡 Keyboard: {levelName}");
+                                string levelName = level switch { 0 => Strings.CsVmCore_KeyboardBacklightOff, 1 => Strings.CsVmCore_KeyboardBacklightLow, 2 => Strings.CsVmCore_KeyboardBacklightMedium, _ => Strings.CsVmCore_KeyboardBacklightHigh };
+                                PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainBacklightChanged), levelName));
                             }
                         }).Task.Unwrap();
                     }
@@ -3735,13 +3733,13 @@ namespace OmenCore.ViewModels
                 {
                     // Game profile activated
                     _notificationService.ShowGameProfileActivated(e.Profile.ExecutableName, e.Profile.Name);
-                    PushEvent($"🎮 Profile: {e.Profile.Name} for {e.Profile.ExecutableName}");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainGameProfileApplied), e.Profile.Name, e.Profile.ExecutableName));
                 }
                 else if (e.Trigger == ProfileTrigger.GameExit)
                 {
                     // Game exited, defaults restored
                     _notificationService.ShowGameProfileDeactivated("Game");
-                    PushEvent("🎮 Restored default settings");
+                    PushEvent(Strings.CsVmCore_MainDefaultSettingsRestored);
                 }
             });
         }
@@ -3771,7 +3769,7 @@ namespace OmenCore.ViewModels
 
                     // Show what actually got applied, not only what we requested.
                     ShowHotkeyOsd("Fan Mode", confirmedFanMode, "Ctrl+Shift+F");
-                    PushEvent($"🌀 Fan: {confirmedFanMode} (hotkey)");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainFanHotkey), confirmedFanMode));
                 }
                 catch (Exception ex)
                 {
@@ -3791,12 +3789,12 @@ namespace OmenCore.ViewModels
                         if (IsVictusModel())
                         {
                             _notificationService.ShowWarning(
-                                "Fan Mode",
-                                "Victus fan backend is unavailable, so Max fan was not applied. Run Diagnostics and share the report using the guide format.");
+                                Strings.CsVmCore_FanModeTitle,
+                                Strings.CsVmCore_MainVictusMaxUnavailable);
                         }
                         else
                         {
-                            _notificationService.ShowWarning("Fan Mode", "Fan control backend is unavailable. Max fan hotkey was not applied.");
+                            _notificationService.ShowWarning(Strings.CsVmCore_FanModeTitle, Strings.CsVmCore_MainMaxHotkeyUnavailable);
                         }
 
                         _logging.Warn("Hotkey max fan toggle skipped: fan writes unavailable");
@@ -3806,7 +3804,7 @@ namespace OmenCore.ViewModels
                     _fanService.ApplyMaxCooling();
                     FanControl?.SelectPresetByNameNoApplyAndSave("Max");
                     ShowHotkeyOsd("Fan Mode", "Maximum Cooling", "Ctrl+Shift+M");
-                    PushEvent("🌀 Fan: Maximum Cooling (hotkey)");
+                    PushEvent(Strings.CsVmCore_MainMaxCoolingHotkey);
                 }
                 catch (Exception ex)
                 {
@@ -3833,7 +3831,7 @@ namespace OmenCore.ViewModels
                 {
                     _performanceModeService.SetPerformanceMode(nextMode);
                     ShowHotkeyOsd("Performance", nextMode, "Ctrl+Shift+P");
-                    PushEvent($"⚡ Performance: {nextMode} (hotkey)");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainPerformanceHotkey), nextMode));
                 }
                 catch (Exception ex)
                 {
@@ -3851,7 +3849,7 @@ namespace OmenCore.ViewModels
                     FanControl?.ApplyFanMode("Performance");
                     _performanceModeService.SetPerformanceMode("Performance");
                     ShowHotkeyOsd("Boost", "Performance", "Ctrl+Shift+B");
-                    PushEvent("🔥 Boost mode activated (hotkey)");
+                    PushEvent(Strings.CsVmCore_MainBoostHotkey);
                 }
                 catch (Exception ex)
                 {
@@ -3869,7 +3867,7 @@ namespace OmenCore.ViewModels
                     FanControl?.ApplyFanMode("Quiet");
                     _performanceModeService.SetPerformanceMode("Quiet");
                     ShowHotkeyOsd("Quiet Mode", "Quiet", "Ctrl+Shift+Q");
-                    PushEvent("🤫 Quiet mode activated (hotkey)");
+                    PushEvent(Strings.CsVmCore_MainQuietHotkey);
                 }
                 catch (Exception ex)
                 {
@@ -3982,7 +3980,7 @@ namespace OmenCore.ViewModels
                     }
 
                     ShowHotkeyOsd("Profile", nextProfile, "Ctrl+Shift+E");
-                    PushEvent($"Profile: {nextProfile} (hotkey)");
+                    PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainProfileHotkey), nextProfile));
                 }
                 catch (Exception ex)
                 {
@@ -4009,10 +4007,10 @@ namespace OmenCore.ViewModels
             var applied = _fanService.ApplyPreset(customPreset, immediate: true);
             if (!applied)
             {
-                PushEvent($"Custom profile failed: {customPreset.Name}");
+                PushEvent(Strings.Format(nameof(Strings.CsVmCore_MainCustomProfileFailed), customPreset.Name));
                 _notificationService.ShowWarning(
-                    "Profile",
-                    $"Could not apply custom fan preset '{customPreset.Name}'. Check Diagnostics for backend state.");
+                    Strings.CsVmCore_MainProfileTitle,
+                    Strings.Format(nameof(Strings.CsVmCore_MainCustomPresetFailed), customPreset.Name));
                 return false;
             }
 
@@ -4078,12 +4076,12 @@ namespace OmenCore.ViewModels
                     General?.SyncRuntimeState(CurrentPerformanceMode, confirmedFanMode);
                     if (string.Equals(confirmedFanMode, "Max", StringComparison.OrdinalIgnoreCase))
                     {
-                        PushEvent("🌡️ Quiet safety: fans → Max (temp critical)");
+                        PushEvent(Strings.CsVmCore_MainQuietSafetyMax);
                     }
                     else
                     {
                         _logging.Warn($"[QuietSafety] Max cooling did not confirm (mode is '{confirmedFanMode}') — temp is critical and fans may not have responded");
-                        PushEvent("⚠️ Quiet safety: temp critical, but Max cooling failed to apply — check fan control");
+                        PushEvent(Strings.CsVmCore_MainQuietSafetyMaxFailed);
                     }
                 }
                 catch (Exception ex)
@@ -4107,7 +4105,7 @@ namespace OmenCore.ViewModels
                     CurrentFanMode = confirmedFanMode;
                     General?.SetQuietSafetyOverride(false);
                     General?.SyncRuntimeState(CurrentPerformanceMode, confirmedFanMode);
-                    PushEvent("✅ Quiet safety: fans → Quiet (temp recovered)");
+                    PushEvent(Strings.CsVmCore_MainQuietSafetyRestored);
                 }
                 catch (Exception ex)
                 {
@@ -4483,7 +4481,7 @@ namespace OmenCore.ViewModels
                                 _hotkeyService.RegisterDefaultHotkeys();
                                 _windowHotkeysActive = true;
                                 _logging.Info("Hotkeys registered (window already active)");
-                                PushEvent("⌨️ Hotkeys active (window focus)");
+                                PushEvent(Strings.CsVmCore_MainHotkeysWindowFocus);
                             }
                         }
                         else
@@ -4491,7 +4489,7 @@ namespace OmenCore.ViewModels
                             // Fallback: no window handle, just register normally
                             _hotkeyService.RegisterDefaultHotkeys();
                             _logging.Info("Global hotkeys registered (no window handle)");
-                            PushEvent("⌨️ Global hotkeys enabled");
+                            PushEvent(Strings.CsVmCore_MainGlobalHotkeysEnabled);
                         }
                     }
                     else
@@ -4499,7 +4497,7 @@ namespace OmenCore.ViewModels
                         _hotkeyService.RegisterDefaultHotkeys();
                         _windowHotkeysActive = true;
                         _logging.Info("Global hotkeys registered");
-                        PushEvent("⌨️ Global hotkeys enabled");
+                        PushEvent(Strings.CsVmCore_MainGlobalHotkeysEnabled);
                     }
                 }
                 else
@@ -4586,7 +4584,7 @@ namespace OmenCore.ViewModels
                 _hotkeyService.RegisterDefaultHotkeys();
                 _windowHotkeysActive = true;
                 _logging.Info("Hotkeys registered (window activated)");
-                PushEvent("⌨️ Hotkeys active (window focused)");
+                PushEvent(Strings.CsVmCore_MainHotkeysWindowFocused);
             }
             catch (Exception ex)
             {
@@ -4609,7 +4607,7 @@ namespace OmenCore.ViewModels
                 _hotkeyService.UnregisterAllExcept(HotkeyAction.ToggleWindow, HotkeyAction.ShowWindow);
                 _windowHotkeysActive = false;
                 _logging.Info("Hotkeys unregistered (window deactivated; window restore hotkeys preserved)");
-                PushEvent("⌨️ Hotkeys inactive (window lost focus)");
+                PushEvent(Strings.CsVmCore_MainHotkeysWindowBlur);
             }
             catch (Exception ex)
             {

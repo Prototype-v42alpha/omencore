@@ -14,6 +14,7 @@ using OmenCore;
 using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.Controls
 {
@@ -61,7 +62,7 @@ namespace OmenCore.Controls
         {
             var saveDialog = new SaveFileDialog
             {
-                Title = "Save Diagnostic Export",
+                Title = Strings.CsVmTools_DiagnosticExportControl_SaveExport,
                 Filter = GetFileFilter(),
                 FileName = $"OmenCore_Diagnostics_{DateTime.Now:yyyyMMdd_HHmmss}",
                 DefaultExt = GetDefaultExtension()
@@ -88,14 +89,14 @@ namespace OmenCore.Controls
                 CopyPathButton.Visibility = Visibility.Collapsed;
 
                 ExportProgress.Value = 0;
-                ProgressText.Text = "Starting diagnostic export...";
+                ProgressText.Text = Strings.CsVmTools_DiagnosticExportControl_Starting;
 
                 // Perform export
                 var exportResult = await PerformDiagnosticExportAsync(filePath, _exportCts.Token);
 
                 // Update progress
                 ExportProgress.Value = 100;
-                ProgressText.Text = "Export completed";
+                ProgressText.Text = Strings.CsVmTools_DiagnosticExportControl_Completed;
 
                 // Show results
                 DisplayExportResults(exportResult);
@@ -105,14 +106,14 @@ namespace OmenCore.Controls
             }
             catch (OperationCanceledException)
             {
-                ProgressText.Text = "Export cancelled";
+                ProgressText.Text = Strings.CsVmTools_DiagnosticExportControl_Cancelled;
                 _logging.Info("Diagnostic export cancelled by user");
             }
             catch (Exception ex)
             {
-                ProgressText.Text = $"Export failed: {ex.Message}";
+                ProgressText.Text = Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_ExportFailed), ex.Message);
                 _logging.Error($"Diagnostic export failed: {ex.Message}", ex);
-                MessageBox.Show($"Export failed: {ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_ExportFailed), ex.Message), Strings.CsVmTools_DiagnosticExportControl_ExportError, MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -145,59 +146,59 @@ namespace OmenCore.Controls
                 // Collect system information
                 if (IncludeSystemInfoCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting system information...", 10);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingSystem, 10);
                     diagnosticData.Sections["SystemInfo"] = await CollectSystemInfoAsync(ct);
-                    result.Sections.Add("System Information");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_SystemInformation);
                 }
 
                 // Collect hardware data
                 if (IncludeHardwareDataCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting hardware monitoring data...", 30);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingMonitoring, 30);
                     diagnosticData.Sections["HardwareData"] = await CollectHardwareDataAsync(ct);
-                    result.Sections.Add("Hardware Monitoring Data");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_MonitoringData);
                 }
 
                 // Collect logs
                 if (IncludeLogsCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting application logs...", 50);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingLogs, 50);
                     diagnosticData.Sections["Logs"] = await CollectLogsAsync(ct);
-                    result.Sections.Add("Application Logs");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_ApplicationLogs);
                 }
 
                 // Collect settings
                 if (IncludeSettingsCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting settings and configuration...", 70);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingSettings, 70);
                     diagnosticData.Sections["Settings"] = CollectSettings();
-                    result.Sections.Add("Settings & Configuration");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_Settings);
                 }
 
                 // Collect performance data
                 if (IncludePerformanceDataCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting performance mode data...", 85);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingPerformance, 85);
                     diagnosticData.Sections["PerformanceData"] = CollectPerformanceData();
-                    result.Sections.Add("Performance Mode Data");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_PerformanceData);
                 }
 
-                UpdateProgress("Collecting core control readiness...", 90);
+                UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingReadiness, 90);
                 diagnosticData.Sections["CoreControlReadiness"] = CollectCoreControlReadinessData();
-                result.Sections.Add("Core Control Readiness");
+                result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_CoreReadiness);
 
                 // Collect fan calibration
                 if (IncludeFanCalibrationCheck.IsChecked == true)
                 {
-                    UpdateProgress("Collecting fan calibration data...", 95);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_CollectingCalibration, 95);
                     diagnosticData.Sections["FanCalibration"] = CollectFanCalibrationData();
-                    result.Sections.Add("Fan Calibration Data");
+                    result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_CalibrationData);
                 }
 
                 // Optional: Run quick fan verification to check 'Max' preset application
                 if (IncludeFanVerificationCheck.IsChecked == true)
                 {
-                    UpdateProgress("Running fan Max verification...", 96);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_VerifyingMaxFans, 96);
                     try
                     {
                         if (_fanService != null)
@@ -209,7 +210,7 @@ namespace OmenCore.Controls
                                 Success = success,
                                 Details = details
                             };
-                            result.Sections.Add("Fan Verification");
+                            result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_FanVerification);
                         }
                         else
                         {
@@ -219,7 +220,7 @@ namespace OmenCore.Controls
                                 Success = false,
                                 Details = "Fan service not available"
                             };
-                            result.Sections.Add("Fan Verification");
+                            result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_FanVerification);
                         }
                     }
                     catch (Exception ex)
@@ -230,26 +231,26 @@ namespace OmenCore.Controls
                             Success = false,
                             Details = $"Verification failed: {ex.Message}"
                         };
-                        result.Sections.Add("Fan Verification");
+                        result.Sections.Add(Strings.CsVmTools_DiagnosticExportControl_FanVerification);
                     }
                 }
 
                 // Anonymize if requested
                 if (AnonymizeDataCheck.IsChecked == true)
                 {
-                    UpdateProgress("Anonymizing data...", 98);
+                    UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_Anonymizing, 98);
                     AnonymizeData(diagnosticData);
                 }
 
                 // Save to file
-                UpdateProgress("Saving diagnostic file...", 99);
+                UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_SavingFile, 99);
                 await SaveDiagnosticDataAsync(diagnosticData, filePath, ct);
 
                 result.EndTime = DateTime.Now;
                 result.Success = true;
                 result.FileSize = new FileInfo(filePath).Length;
 
-                UpdateProgress("Export completed successfully", 100);
+                UpdateProgress(Strings.CsVmTools_DiagnosticExportControl_Success, 100);
             }
             catch (Exception ex)
             {
@@ -844,15 +845,15 @@ namespace OmenCore.Controls
 
             if (result.Success)
             {
-                ResultsText.Text = "Export completed successfully";
+                ResultsText.Text = Strings.CsVmTools_DiagnosticExportControl_Success;
                 ResultsText.Foreground = System.Windows.Media.Brushes.Green;
-                FilePathText.Text = $"File saved to: {result.ExportPath}";
-                FileSizeText.Text = $"File size: {FormatFileSize(result.FileSize)}";
-                ExportSummaryText.Text = $"Contains: {string.Join(", ", result.Sections)}";
+                FilePathText.Text = Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_FilePath), result.ExportPath);
+                FileSizeText.Text = Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_FileSize), FormatFileSize(result.FileSize));
+                ExportSummaryText.Text = Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_Contains), string.Join(", ", result.Sections));
             }
             else
             {
-                ResultsText.Text = $"Export failed: {result.ErrorMessage}";
+                ResultsText.Text = Strings.Format(nameof(Strings.CsVmTools_DiagnosticExportControl_ExportFailed), result.ErrorMessage);
                 ResultsText.Foreground = System.Windows.Media.Brushes.Red;
             }
         }
@@ -860,11 +861,11 @@ namespace OmenCore.Controls
         private string GetFileFilter()
         {
             if (CompressedFormatRadio.IsChecked == true)
-                return "ZIP files (*.zip)|*.zip";
+                return Strings.CsVmTools_DiagnosticExportControl_ZipFilter;
             else if (TextFormatRadio.IsChecked == true)
-                return "Text files (*.txt)|*.txt";
+                return Strings.CsVmTools_DiagnosticExportControl_TextFilter;
             else
-                return "JSON files (*.json)|*.json";
+                return Strings.CsVmTools_DiagnosticExportControl_JsonFilter;
         }
 
         private string GetDefaultExtension()
@@ -923,7 +924,7 @@ namespace OmenCore.Controls
             if (!string.IsNullOrEmpty(_lastExportPath))
             {
                 Clipboard.SetText(_lastExportPath);
-                MessageBox.Show("File path copied to clipboard", "Copied", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(Strings.CsVmTools_DiagnosticExportControl_PathCopied, Strings.CsVmTools_DiagnosticExportControl_CopiedTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 

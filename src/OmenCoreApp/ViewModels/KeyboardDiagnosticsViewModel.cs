@@ -6,6 +6,7 @@ using System.Drawing;
 using OmenCore.Services;
 using OmenCore.Razer;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -21,7 +22,7 @@ namespace OmenCore.ViewModels
         public ObservableCollection<LightingDeviceInfo> DetectedDevices { get; } = new();
         public ObservableCollection<string> DiagnosticLogs { get; } = new();
 
-        private string _diagnosticStatus = "Ready";
+        private string _diagnosticStatus = Strings.CsVmTools_KeyboardDiagnostics_Ready;
         public string DiagnosticStatus
         {
             get => _diagnosticStatus;
@@ -47,9 +48,9 @@ namespace OmenCore.ViewModels
         {
             get
             {
-                if (_keyboardLightingService == null) return "No keyboard lighting service";
+                if (_keyboardLightingService == null) return Strings.CsVmTools_KeyboardDiagnostics_NoService;
                 var stats = _keyboardLightingService.GetTelemetry();
-                return $"Attempts: {stats.TotalAttempts} | WMI: {stats.WmiSuccessCount}✓/{stats.WmiFailureCount}✗ ({stats.WmiSuccessRate:F0}%) | OGH: {stats.OghSuccessCount}✓/{stats.OghFailureCount}✗ ({stats.OghSuccessRate:F0}%) | EC: {stats.EcSuccessCount}✓/{stats.EcFailureCount}✗ ({stats.EcSuccessRate:F0}%)";
+                return Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_BackendStats), stats.TotalAttempts, stats.WmiSuccessCount, stats.WmiFailureCount, stats.WmiSuccessRate, stats.OghSuccessCount, stats.OghFailureCount, stats.OghSuccessRate, stats.EcSuccessCount, stats.EcFailureCount, stats.EcSuccessRate);
             }
         }
 
@@ -89,7 +90,7 @@ namespace OmenCore.ViewModels
         {
             try
             {
-                DiagnosticStatus = "Detecting devices...";
+                DiagnosticStatus = Strings.CsVmTools_KeyboardDiagnostics_Detecting;
                 DetectedDevices.Clear();
 
                 // Detect Corsair devices
@@ -103,7 +104,7 @@ namespace OmenCore.ViewModels
                             Brand = "Corsair",
                             Model = device.Name,
                             Type = device.DeviceType.ToString(),
-                            Status = "Connected",
+                            Status = Strings.CsVmTools_KeyboardDiagnostics_Connected,
                             Backend = "iCUE SDK"
                         });
                     }
@@ -120,7 +121,7 @@ namespace OmenCore.ViewModels
                             Brand = "Logitech",
                             Model = device.Name,
                             Type = device.DeviceType.ToString(),
-                            Status = "Connected",
+                            Status = Strings.CsVmTools_KeyboardDiagnostics_Connected,
                             Backend = "G HUB SDK"
                         });
                     }
@@ -137,7 +138,7 @@ namespace OmenCore.ViewModels
                             Brand = "Razer",
                             Model = device.Name,
                             Type = device.DeviceType.ToString(),
-                            Status = "Connected",
+                            Status = Strings.CsVmTools_KeyboardDiagnostics_Connected,
                             Backend = "Chroma SDK"
                         });
                     }
@@ -150,18 +151,18 @@ namespace OmenCore.ViewModels
                     {
                         Brand = "HP Omen",
                         Model = "Integrated Keyboard",
-                        Type = "Keyboard",
-                        Status = "Connected",
+                        Type = Strings.CsVmTools_KeyboardDiagnostics_Keyboard,
+                        Status = Strings.CsVmTools_KeyboardDiagnostics_Connected,
                         Backend = _keyboardLightingService.BackendType
                     });
                 }
 
-                DiagnosticStatus = $"Detection complete. Found {DetectedDevices.Count} device(s).";
+                DiagnosticStatus = Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_DetectionComplete), DetectedDevices.Count);
                 OnPropertyChanged(nameof(KeyboardLightingTelemetry));
             }
             catch (Exception ex)
             {
-                DiagnosticStatus = $"Detection failed: {ex.Message}";
+                DiagnosticStatus = Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_DetectionFailed), ex.Message);
                 _logging.Error("Device detection failed", ex);
             }
         }
@@ -174,10 +175,8 @@ namespace OmenCore.ViewModels
         {
             if (_wmiBios == null) return;
             var confirm = System.Windows.MessageBox.Show(
-                $"This sends {OmenCore.Hardware.ColorTableProbe.Variants.Count} experimental keyboard colour commands, one every 4 seconds, each in red.\n\n" +
-                "Watch the keyboard and note the NUMBER of the step during which it turns red, then report it on the GitHub issue. " +
-                "Your current keyboard colours are saved first and put back when the probe finishes.",
-                "RGB payload probe", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Information);
+                Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_ProbePrompt), OmenCore.Hardware.ColorTableProbe.Variants.Count),
+                Strings.CsVmTools_KeyboardDiagnostics_ProbeTitle, System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Information);
             if (confirm != System.Windows.MessageBoxResult.OK) return;
 
             IsRunningTest = true;
@@ -197,10 +196,10 @@ namespace OmenCore.ViewModels
                     var line = $"PROBE {i + 1}/{variants.Count} {v.Id}: sent={(ok ? "ok" : "refused")}, readback@25=#{rb}, readback@1=#{rb1} - {v.Description}";
                     _logging.Info(line);
                     DiagnosticLogs.Insert(0, $"{DateTime.Now:HH:mm:ss} - {line}");
-                    DiagnosticStatus = $"Probe step {i + 1} of {variants.Count}: is the keyboard red now?";
+                    DiagnosticStatus = Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_ProbeStep), i + 1, variants.Count);
                     await Task.Delay(3500);
                 }
-                DiagnosticStatus = "Probe finished. Report which step number (if any) turned the keyboard red.";
+                DiagnosticStatus = Strings.CsVmTools_KeyboardDiagnostics_ProbeFinished;
             }
             finally
             {
@@ -218,7 +217,7 @@ namespace OmenCore.ViewModels
             try
             {
                 IsRunningTest = true;
-                DiagnosticStatus = "Running test pattern...";
+                DiagnosticStatus = Strings.CsVmTools_KeyboardDiagnostics_ApplyingPattern;
                 DiagnosticLogs.Insert(0, $"{DateTime.Now:HH:mm:ss} - Starting test pattern");
 
                 // Test Corsair devices
@@ -283,7 +282,7 @@ namespace OmenCore.ViewModels
             }
             catch (Exception ex)
             {
-                DiagnosticStatus = $"Test pattern failed: {ex.Message}";
+                DiagnosticStatus = Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_PatternFailed), ex.Message);
                 DiagnosticLogs.Insert(0, $"{DateTime.Now:HH:mm:ss} - Test pattern failed: {ex.Message}");
                 _logging.Error("Test pattern failed", ex);
             }
@@ -299,7 +298,7 @@ namespace OmenCore.ViewModels
             try
             {
                 IsRunningTest = true;
-                DiagnosticStatus = "Clearing test pattern...";
+                DiagnosticStatus = Strings.CsVmTools_KeyboardDiagnostics_ClearingPattern;
                 DiagnosticLogs.Insert(0, $"{DateTime.Now:HH:mm:ss} - Clearing test patterns");
 
                 // Clear Corsair devices
@@ -335,7 +334,7 @@ namespace OmenCore.ViewModels
             }
             catch (Exception ex)
             {
-                DiagnosticStatus = $"Clear failed: {ex.Message}";
+                DiagnosticStatus = Strings.Format(nameof(Strings.CsVmTools_KeyboardDiagnostics_ClearFailed), ex.Message);
                 DiagnosticLogs.Insert(0, $"{DateTime.Now:HH:mm:ss} - Clear failed: {ex.Message}");
                 _logging.Error("Clear test pattern failed", ex);
             }

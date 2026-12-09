@@ -9,6 +9,7 @@ using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Utils;
 using System.Drawing;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -76,7 +77,7 @@ namespace OmenCore.ViewModels
         /// </summary>
         public bool IsRgbCheckAvailable => _keyboardLightingService?.IsAvailable == true;
 
-        private string _rgbCheckStatus = "RGB check not run";
+        private string _rgbCheckStatus = Strings.CsVmTools_FanDiagnostics_RgbNotRun;
         public string RgbCheckStatus
         {
             get => _rgbCheckStatus;
@@ -311,9 +312,8 @@ namespace OmenCore.ViewModels
             // A run that starts hot measures thermal protection, not the fans (8BC2, K.6): wait for it to cool first.
             if (!await WaitForCoolDownAsync())
             {
-                GuidedTestResult = $"Run not started: the CPU or GPU is at {HottestTemperatureC():0} C. Let the laptop cool below " +
-                                   $"{GuidedRunRules.StartBelowC:0} C and run the diagnostic again.";
-                GuidedTestStatus = "Too hot to start - cool down and run again";
+                GuidedTestResult = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_RunTooHot), HottestTemperatureC(), GuidedRunRules.StartBelowC);
+                GuidedTestStatus = Strings.CsVmTools_FanDiagnostics_TooHot;
                 IsGuidedTestRunning = false;
                 IsDiagnosticActive = false;
                 return;
@@ -342,7 +342,7 @@ namespace OmenCore.ViewModels
                     for (int fanIndex = 0; fanIndex < fanNames.Length; fanIndex++)
                     {
                         var fanName = fanNames[fanIndex];
-                        GuidedTestStatus = $"Testing {fanName} fan at {targetPercent}%...";
+                        GuidedTestStatus = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_TestingFan), fanName, targetPercent);
                         _logging.Info($"[GuidedDiagnostic] Testing {fanName} fan at {targetPercent}%");
                         
                         try
@@ -411,15 +411,15 @@ namespace OmenCore.ViewModels
                 var avgScore = results.Any() ? (int)results.Average(r => r.score) : 0;
                 var overallRating = avgScore switch
                 {
-                    >= 90 => "Excellent",
-                    >= 70 => "Good",
-                    >= 50 => "Fair",
-                    >= 25 => "Poor",
-                    _ => "Failed"
+                    >= 90 => Strings.CsVmTools_FanDiagnostics_Excellent,
+                    >= 70 => Strings.CsVmTools_FanDiagnostics_Good,
+                    >= 50 => Strings.CsVmTools_FanDiagnostics_Fair,
+                    >= 25 => Strings.CsVmTools_FanDiagnostics_Poor,
+                    _ => Strings.CsVmTools_FanDiagnostics_FailedRating
                 };
                 
                 var summary = new System.Text.StringBuilder();
-                summary.AppendLine($"=== DIAGNOSTIC COMPLETE: {(overallPassed ? "✅ PASS" : "❌ FAIL")} ===");
+                summary.AppendLine(overallPassed ? Strings.CsVmTools_FanDiagnostics_DiagnosticPassed : Strings.CsVmTools_FanDiagnostics_DiagnosticFailed);
                 // Report the sources this run actually read from, not RpmSourceDisplay - that is
                 // the "current state" panel's property, refreshed on its own schedule, and it read
                 // "?" on a run whose every result was EcDirect. A header that disagrees with the
@@ -427,8 +427,8 @@ namespace OmenCore.ViewModels
                 var sourceLabel = sourcesSeen.Count == 0
                     ? "none"
                     : string.Join(" + ", sourcesSeen.Distinct().OrderBy(s => s.ToString()));
-                summary.AppendLine($"Backend: {_fanService.Backend} | RPM source: {sourceLabel}");
-                summary.AppendLine($"Tests: {passCount}/{totalTests} passed | Overall Score: {avgScore}/100 ({overallRating})");
+                summary.AppendLine(Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_BackendAndRpm), _fanService.Backend, sourceLabel));
+                summary.AppendLine(Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_TestScores), passCount, totalTests, avgScore, overallRating));
                 summary.AppendLine($"RGB: {rgbSummary}");
                 summary.AppendLine();
                 
@@ -441,16 +441,16 @@ namespace OmenCore.ViewModels
                 if (interrupted.Count > 0)
                 {
                     summary.AppendLine();
-                    summary.AppendLine($"⚠ {interrupted.Count} step(s) interrupted by thermal protection and not counted as failures: {string.Join(", ", interrupted)}.");
-                    summary.AppendLine($"Let the laptop cool below {GuidedRunRules.StartBelowC:0} C and run the diagnostic again to complete them.");
+                    summary.AppendLine(Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_InterruptedSteps), interrupted.Count, string.Join(", ", interrupted)));
+                    summary.AppendLine(Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_CoolAndRepeat), GuidedRunRules.StartBelowC));
                 }
 
                 GuidedTestResult = summary.ToString();
                 GuidedTestStatus = interrupted.Count > 0
-                    ? $"Interrupted by thermal protection ({interrupted.Count} step(s)) - cool down and re-run"
+                    ? Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_Interrupted), interrupted.Count)
                     : overallPassed
-                        ? $"All tests passed! Score: {avgScore}/100 ({overallRating})"
-                        : $"Some tests failed - Score: {avgScore}/100 ({overallRating})";
+                        ? Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_AllPassed), avgScore, overallRating)
+                        : Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_SomeFailed), avgScore, overallRating);
                 
                 _logging.Info(summary.ToString());
             }
@@ -517,7 +517,7 @@ namespace OmenCore.ViewModels
             while (GuidedRunRules.NeedsCoolDown(HottestTemperatureC()))
             {
                 if (waited >= 180) return false;
-                GuidedTestStatus = $"Waiting for the laptop to cool below {GuidedRunRules.StartBelowC:0} C ({HottestTemperatureC():0} C now)...";
+                GuidedTestStatus = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_WaitingForCooldown), GuidedRunRules.StartBelowC, HottestTemperatureC());
                 await Task.Delay(5000);
                 waited += 5;
             }
@@ -539,7 +539,7 @@ namespace OmenCore.ViewModels
             var savedColors = ReadSavedZoneColorsForBackend();
             try
             {
-                RgbCheckStatus = "Look at your keyboard now";
+                RgbCheckStatus = Strings.CsVmTools_FanDiagnostics_LookAtKeyboard;
                 await _keyboardLightingService.SetAllZoneColors(new[]
                 {
                     Color.Red,
@@ -560,7 +560,7 @@ namespace OmenCore.ViewModels
 
                 if (!patternAccepted)
                 {
-                    RgbCheckStatus = $"Pattern write not accepted by {backend}";
+                    RgbCheckStatus = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_PatternRejected), backend);
                     _logging.Warn($"[GuidedDiagnostic] RGB pattern write not accepted by {backend}: {patternStatus}");
                     if (!restoreAccepted)
                         _logging.Warn($"[GuidedDiagnostic] Saved keyboard colors were not restored: {restoreStatus}");
@@ -569,12 +569,12 @@ namespace OmenCore.ViewModels
 
                 if (!restoreAccepted)
                 {
-                    RgbCheckStatus = $"Pattern applied; saved colors were not restored by {backend}";
+                    RgbCheckStatus = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_ColorsNotRestored), backend);
                     _logging.Warn($"[GuidedDiagnostic] Saved keyboard colors were not restored: {restoreStatus}");
                     return RgbCheckStatus;
                 }
 
-                RgbCheckStatus = "Pattern applied and saved colors restored; physical confirmation required";
+                RgbCheckStatus = Strings.CsVmTools_FanDiagnostics_RgbNeedsConfirmation;
                 _logging.Info("[GuidedDiagnostic] RGB test pattern applied through the safe keyboard backend; physical confirmation is required");
                 return RgbCheckStatus;
             }
@@ -589,7 +589,7 @@ namespace OmenCore.ViewModels
                     _logging.Warn($"[GuidedDiagnostic] Saved keyboard color restore failed: {restoreEx.Message}");
                 }
 
-                RgbCheckStatus = $"Failed: {ex.Message}";
+                RgbCheckStatus = Strings.Format(nameof(Strings.CsVmTools_FanDiagnostics_RgbFailed), ex.Message);
                 _logging.Warn($"[GuidedDiagnostic] RGB check failed: {ex.Message}");
                 return RgbCheckStatus;
             }

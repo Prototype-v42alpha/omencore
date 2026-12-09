@@ -13,6 +13,7 @@ using System.Windows.Input;
 using OmenCore.Services;
 using OmenCore.Services.BloatwareManager;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -26,7 +27,7 @@ namespace OmenCore.ViewModels
         private readonly LoggingService _logger;
         private bool _isScanning;
         private bool _isProcessing;
-        private string _statusMessage = "Done: Click Scan to detect bloatware";
+        private string _statusMessage = Strings.CsVmTools_BloatwareManager_Ready;
         private string _filterText = "";
         private BloatwareCategory? _selectedCategory;
         private BloatwareApp? _selectedApp;
@@ -41,7 +42,7 @@ namespace OmenCore.ViewModels
         private CancellationTokenSource? _bulkOperationCancellation;
         private string? _lastReportPath;
         private bool _isRemovalPreviewVisible;
-        private string _removalPreviewTitle = "Removal Preview";
+        private string _removalPreviewTitle = Strings.CsVmTools_BloatwareManager_RemovalPreview;
         private string _removalPreviewSummary = "";
         private int _removalPreviewEstimatedSeconds;
 
@@ -224,20 +225,20 @@ namespace OmenCore.ViewModels
         }
 
         public string RemovalPreviewEstimatedText => _removalPreviewEstimatedSeconds <= 0
-            ? "Estimated time: less than 1 minute"
-            : $"Estimated time: about {_removalPreviewEstimatedSeconds / 60 + 1} minute(s)";
+            ? Strings.CsVmTools_BloatwareManager_UnderOneMinute
+            : Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_EstimatedMinutes), _removalPreviewEstimatedSeconds / 60 + 1);
 
         public bool HasRemovalPreviewSelection => RemovalPreviewItems.Any(item => item.IsSelected);
 
         public bool CanCancelBulkOperation => IsBulkRemoving || IsBulkRestoring;
 
         public string BulkRemoveProgressText => BulkRemoveTotal > 0
-            ? $"{BulkRemoveProgress}/{BulkRemoveTotal} done"
-            : "Waiting...";
+            ? Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ProgressDone), BulkRemoveProgress, BulkRemoveTotal)
+            : Strings.CsVmTools_BloatwareManager_Waiting;
 
         public string BulkRestoreProgressText => BulkRestoreTotal > 0
-            ? $"{BulkRestoreProgress}/{BulkRestoreTotal} done"
-            : "Waiting...";
+            ? Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ProgressDone), BulkRestoreProgress, BulkRestoreTotal)
+            : Strings.CsVmTools_BloatwareManager_Waiting;
 
         public BloatwareManagerViewModel(LoggingService logger)
         {
@@ -278,7 +279,7 @@ namespace OmenCore.ViewModels
             // Warn immediately if not running as admin
             if (!BloatwareManagerService.IsRunningAsAdmin)
             {
-                SetStatusFailed("OmenCore is not running as Administrator. Bloatware removal requires admin rights.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_RemovalNeedsAdmin);
             }
         }
 
@@ -289,7 +290,7 @@ namespace OmenCore.ViewModels
             try
             {
                 IsScanning = true;
-                SetStatusAction("Scanning for bloatware");
+                SetStatusAction(Strings.CsVmTools_BloatwareManager_Scanning);
                 AllApps.Clear();
                 FilteredApps.Clear();
 
@@ -302,12 +303,12 @@ namespace OmenCore.ViewModels
 
                 ApplyFilter();
                 UpdateCounts();
-                SetStatusDone($"Scan completed: {AllApps.Count} items detected");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ScanComplete), AllApps.Count));
             }
             catch (Exception ex)
             {
                 _logger.Error($"Bloatware scan failed: {ex.Message}");
-                SetStatusFailed($"Scan failed: {ex.Message}");
+                SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ScanFailed), ex.Message));
             }
             finally
             {
@@ -319,7 +320,7 @@ namespace OmenCore.ViewModels
         {
             if (!BloatwareManagerService.IsRunningAsAdmin)
             {
-                SetStatusFailed("Cannot remove: OmenCore is not running as Administrator.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_CannotRemove);
                 return;
             }
 
@@ -349,7 +350,7 @@ namespace OmenCore.ViewModels
             try
             {
                 IsProcessing = true;
-                SetStatusAction($"Removing {app.Name}");
+                SetStatusAction(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_Removing), app.Name));
                 await _service.RemoveAppAsync(app);
                 HasRemovalResults = true;
                 UpdateCounts();
@@ -378,7 +379,7 @@ namespace OmenCore.ViewModels
         {
             if (!BloatwareManagerService.IsRunningAsAdmin)
             {
-                SetStatusFailed("Cannot remove: OmenCore is not running as Administrator.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_CannotRemove);
                 return;
             }
 
@@ -387,11 +388,11 @@ namespace OmenCore.ViewModels
             var lowRiskApps = AllApps.Where(a => a.RemovalRisk == RemovalRisk.Low && !a.IsRemoved).ToList();
             if (!lowRiskApps.Any())
             {
-                SetStatusDone("No low-risk installed items are currently available for removal");
+                SetStatusDone(Strings.CsVmTools_BloatwareManager_NoLowRiskItems);
                 return;
             }
 
-            BuildRemovalPreview("Remove Low-Risk Bloatware", lowRiskApps);
+            BuildRemovalPreview(Strings.CsVmTools_BloatwareManager_RemoveLowRisk, lowRiskApps);
             await Task.CompletedTask;
         }
 
@@ -411,15 +412,15 @@ namespace OmenCore.ViewModels
                     {
                         BulkRemoveProgress = index;
                         OnPropertyChanged(nameof(BulkRemoveProgressText));
-                        SetStatusAction($"Removing {index}/{total}: {app.Name}");
+                        SetStatusAction(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RemovingProgress), index, total, app.Name));
                     })),
                     cancellation.Token);
 
                 if (bulkResult.Canceled)
                 {
-                    var canceledAt = bulkResult.CanceledAt?.Name ?? "the current item";
+                    var canceledAt = bulkResult.CanceledAt?.Name ?? Strings.CsVmTools_BloatwareManager_CurrentItem;
                     SetStatusFailed(
-                        $"Bulk remove canceled at {canceledAt}. {bulkResult.Succeeded.Count} removed, {bulkResult.Skipped.Count} skipped. Export log for details.");
+                        Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_BulkRemoveCancelled), canceledAt, bulkResult.Succeeded.Count, bulkResult.Skipped.Count));
                 }
                 else if (bulkResult.Completed)
                 {
@@ -427,15 +428,14 @@ namespace OmenCore.ViewModels
                 }
                 else
                 {
-                    var failedName = bulkResult.FailedAt?.Name ?? "unknown item";
+                    var failedName = bulkResult.FailedAt?.Name ?? Strings.CsVmTools_BloatwareManager_UnknownItem;
                     var failedDetail = string.IsNullOrWhiteSpace(bulkResult.FailedAt?.LastRemovalDetail)
                         ? string.IsNullOrWhiteSpace(bulkResult.FailedAt?.LastFailureReason)
-                            ? "No failure detail available"
+                            ? Strings.CsVmTools_BloatwareManager_NoFailureDetails
                             : bulkResult.FailedAt!.LastFailureReason!
                         : bulkResult.FailedAt!.LastRemovalDetail!;
                     SetStatusFailed(
-                        $"Bulk remove stopped at {failedName}: {failedDetail}. Rollback restored {bulkResult.RollbackSucceeded.Count}, " +
-                        $"failed {bulkResult.RollbackFailed.Count}, skipped {bulkResult.RollbackSkipped.Count}. Export log for details.");
+                        Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_BulkRemoveStopped), failedName, failedDetail, bulkResult.RollbackSucceeded.Count, bulkResult.RollbackFailed.Count, bulkResult.RollbackSkipped.Count));
                 }
 
                 HasRemovalResults = true;
@@ -545,10 +545,10 @@ namespace OmenCore.ViewModels
                 .ToList();
             var conflictSensitiveCount = selectedApps.Count(app => app.ConflictSensitive || app.RequiresOmenCoreValidation);
 
-            RemovalPreviewSummary = $"Selected {selectedCount} of {totalCount} item(s).";
+            RemovalPreviewSummary = Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_SelectionSummary), selectedCount, totalCount);
             if (conflictSensitiveCount > 0)
             {
-                RemovalPreviewSummary += $" {conflictSensitiveCount} conflict-sensitive item(s): verify fan, RGB, hotkeys, update path, and restore point before removal.";
+                RemovalPreviewSummary += Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ConflictSensitive), conflictSensitiveCount);
             }
 
             OnPropertyChanged(nameof(RemovalPreviewEstimatedText));
@@ -570,15 +570,15 @@ namespace OmenCore.ViewModels
 
             if (!selectedApps.Any())
             {
-                SetStatusFailed("No apps selected in removal preview.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_NoPreviewSelection);
                 return;
             }
 
             if (selectedApps.Any(app => app.RemovalRisk >= RemovalRisk.Medium))
             {
                 var confirmation = MessageBox.Show(
-                    "One or more selected items are Medium/High risk. Continue with removal?",
-                    "Confirm Risky Removal",
+                    Strings.CsVmTools_BloatwareManager_ConfirmRiskyPrompt,
+                    Strings.CsVmTools_BloatwareManager_ConfirmRiskyTitle,
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
 
@@ -613,40 +613,40 @@ namespace OmenCore.ViewModels
             }
 
             var createRestorePoint = MessageBox.Show(
-                $"Create a Windows restore point before removing {selectedCount} item(s)?\n\nRecommended for safety before system changes.",
-                "Create Restore Point",
+                Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RestorePointPrompt), selectedCount),
+                Strings.CsVmTools_BloatwareManager_CreateRestorePoint,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
 
             if (createRestorePoint != MessageBoxResult.Yes)
             {
-                SetStatusAction("Restore point creation skipped by user");
+                SetStatusAction(Strings.CsVmTools_BloatwareManager_RestorePointSkipped);
                 return true;
             }
 
-            SetStatusAction("Creating pre-removal restore point");
+            SetStatusAction(Strings.CsVmTools_BloatwareManager_CreatingRestorePoint);
             var restorePointResult = await _service.EnsurePreRemovalRestorePointAsync(selectedCount);
             if (restorePointResult.Success)
             {
-                var createdAtText = restorePointResult.CreatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "now";
-                var prefix = restorePointResult.ReusedExisting ? "Reusing recent restore point" : "Restore point created";
+                var createdAtText = restorePointResult.CreatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? Strings.CsVmTools_BloatwareManager_Now;
+                var prefix = restorePointResult.ReusedExisting ? Strings.CsVmTools_BloatwareManager_ReusingRestorePoint : Strings.CsVmTools_BloatwareManager_RestorePointCreated;
                 SetStatusDone($"{prefix} ({createdAtText})");
                 return true;
             }
 
             var continueWithoutRestorePoint = MessageBox.Show(
-                $"Restore point could not be created:\n{restorePointResult.Message}\n\nContinue removal without a restore point?",
-                "Restore Point Creation Failed",
+                Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RestorePointFailurePrompt), restorePointResult.Message),
+                Strings.CsVmTools_BloatwareManager_RestorePointFailure,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
 
             if (continueWithoutRestorePoint == MessageBoxResult.Yes)
             {
-                SetStatusFailed("Proceeding without restore point by user choice");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_ProceedingWithoutRestorePoint);
                 return true;
             }
 
-            SetStatusFailed("Removal canceled because restore point was not created");
+            SetStatusFailed(Strings.CsVmTools_BloatwareManager_CancelledWithoutRestorePoint);
             return false;
         }
 
@@ -709,10 +709,10 @@ namespace OmenCore.ViewModels
 
             if (relatedCount <= 0)
             {
-                return "No obvious linked packages detected";
+                return Strings.CsVmTools_BloatwareManager_NoLinkedPackages;
             }
 
-            return $"Potentially related packages from same publisher: {relatedCount}";
+            return Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RelatedPublisherPackages), relatedCount);
         }
 
         private async Task RestoreSelectedAsync()
@@ -722,10 +722,10 @@ namespace OmenCore.ViewModels
             try
             {
                 IsProcessing = true;
-                SetStatusAction($"Restoring {SelectedApp.Name}");
+                SetStatusAction(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_Restoring), SelectedApp.Name));
                 await _service.RestoreAppAsync(SelectedApp);
                 UpdateCounts();
-                SetStatusDone($"Restored {SelectedApp.Name}");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_Restored), SelectedApp.Name));
             }
             finally
             {
@@ -743,8 +743,8 @@ namespace OmenCore.ViewModels
             if (!removedApps.Any()) return;
 
             var result = MessageBox.Show(
-                $"This will restore {removedApps.Count} removed items.\n\nAny dependencies or settings will be re-installed from their original sources.\n\nContinue?",
-                "Restore All Removed Bloatware",
+                Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RestoreAllPrompt), removedApps.Count),
+                Strings.CsVmTools_BloatwareManager_RestoreAllTitle,
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
 
@@ -764,24 +764,24 @@ namespace OmenCore.ViewModels
                     {
                         BulkRestoreProgress = index;
                         OnPropertyChanged(nameof(BulkRestoreProgressText));
-                        SetStatusAction($"Restoring {index}/{total}: {app.Name}");
+                        SetStatusAction(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_RestoringProgress), index, total, app.Name));
                     })),
                     cancellation.Token);
 
                 if (restoreResult.Canceled)
                 {
-                    var canceledAt = restoreResult.CanceledAt?.Name ?? "the current item";
+                    var canceledAt = restoreResult.CanceledAt?.Name ?? Strings.CsVmTools_BloatwareManager_CurrentItem;
                     SetStatusFailed(
-                        $"Bulk restore canceled at {canceledAt}. {restoreResult.Succeeded.Count} completed, {restoreResult.Skipped.Count} skipped.");
+                        Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_BulkRestoreCancelled), canceledAt, restoreResult.Succeeded.Count, restoreResult.Skipped.Count));
                 }
                 else if (restoreResult.Failed.Count > 0)
                 {
                     SetStatusFailed(
-                        $"Bulk restore finished with {restoreResult.Failed.Count} failures. Restored {restoreResult.Succeeded.Count}/{restoreResult.RequestedTotal} items.");
+                        Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_BulkRestoreFailures), restoreResult.Failed.Count, restoreResult.Succeeded.Count, restoreResult.RequestedTotal));
                 }
                 else
                 {
-                    SetStatusDone($"Restored {restoreResult.Succeeded.Count} bloatware items");
+                    SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_BulkRestored), restoreResult.Succeeded.Count));
                 }
 
                 UpdateCounts();
@@ -854,12 +854,12 @@ namespace OmenCore.ViewModels
             var path = _service.ExportDryRunReport(AllApps);
             if (path == null)
             {
-                SetStatusFailed("Nothing to export - scan first or no installed candidates are available.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_NoDryRunExport);
                 return;
             }
 
             LastReportPath = path;
-            SetStatusDone($"Dry-run report exported: {path}");
+            SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_DryRunExported), path));
             try { Process.Start("explorer.exe", $"/select,\"{path}\""); }
             catch { /* non-fatal; file is still created */ }
         }
@@ -869,12 +869,12 @@ namespace OmenCore.ViewModels
             var path = _service.ExportRemovalLog(AllApps);
             if (path == null)
             {
-                SetStatusFailed("Nothing to export — no removal attempts recorded in this session.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_NoRemovalLog);
                 return;
             }
 
             LastReportPath = path;
-            SetStatusDone($"Log exported: {path}");
+            SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_LogExported), path));
             try { Process.Start("explorer.exe", $"/select,\"{path}\""); }
             catch { /* non-fatal; file is still created */ }
         }
@@ -892,7 +892,7 @@ namespace OmenCore.ViewModels
         {
             if (!HasLastReport || string.IsNullOrWhiteSpace(LastReportPath))
             {
-                SetStatusFailed("No report is available yet.");
+                SetStatusFailed(Strings.CsVmTools_BloatwareManager_NoReport);
                 return;
             }
 
@@ -902,23 +902,23 @@ namespace OmenCore.ViewModels
             }
             catch (Exception ex)
             {
-                SetStatusFailed($"Failed to open report: {ex.Message}");
+                SetStatusFailed(Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_OpenReportFailed), ex.Message));
             }
         }
 
         private void SetStatusAction(string action)
         {
-            StatusMessage = $"{action.Trim().TrimEnd('.')}...";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ActionInProgress), action.Trim().TrimEnd('.'));
         }
 
         private void SetStatusDone(string details)
         {
-            StatusMessage = $"Done: {details}";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_Done), details);
         }
 
         private void SetStatusFailed(string reason)
         {
-            StatusMessage = $"Failed: {reason}";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_Failed), reason);
         }
 
         private CancellationTokenSource BeginBulkOperation()
@@ -946,7 +946,7 @@ namespace OmenCore.ViewModels
             }
 
             _bulkOperationCancellation?.Cancel();
-            SetStatusAction("Cancel requested");
+            SetStatusAction(Strings.CsVmTools_BloatwareManager_CancelRequested);
         }
 
         private void RaiseCommandStates()
@@ -976,10 +976,10 @@ namespace OmenCore.ViewModels
                 .ToList();
             if (toRemove.Count == 0)
             {
-                SetStatusDone("No telemetry packages detected");
+                SetStatusDone(Strings.CsVmTools_BloatwareManager_NoTelemetryPackages);
                 return;
             }
-            BuildRemovalPreview("Telemetry Only Preset", toRemove);
+            BuildRemovalPreview(Strings.CsVmTools_BloatwareManager_TelemetryOnly, toRemove);
         }
 
         private void ApplyOmenConflictReducerPreset()
@@ -995,10 +995,10 @@ namespace OmenCore.ViewModels
                 .ToList();
             if (toRemove.Count == 0)
             {
-                SetStatusDone("No conflicting OMEN packages detected");
+                SetStatusDone(Strings.CsVmTools_BloatwareManager_NoOmenConflicts);
                 return;
             }
-            BuildRemovalPreview("OMEN Conflict Reducer Preset", toRemove);
+            BuildRemovalPreview(Strings.CsVmTools_BloatwareManager_OmenConflictReducer, toRemove);
         }
 
         private void ApplyWindowsConsumerAppsPreset()
@@ -1008,10 +1008,10 @@ namespace OmenCore.ViewModels
                 .ToList();
             if (toRemove.Count == 0)
             {
-                SetStatusDone("No Windows consumer apps detected");
+                SetStatusDone(Strings.CsVmTools_BloatwareManager_NoConsumerApps);
                 return;
             }
-            BuildRemovalPreview("Windows Consumer Apps Preset", toRemove);
+            BuildRemovalPreview(Strings.CsVmTools_BloatwareManager_ConsumerApps, toRemove);
         }
 
         private void ApplyFullStandalonePreset()
@@ -1028,10 +1028,10 @@ namespace OmenCore.ViewModels
                 .ToList();
             if (toRemove.Count == 0)
             {
-                SetStatusDone("No packages match the Full Standalone preset criteria");
+                SetStatusDone(Strings.CsVmTools_BloatwareManager_NoStandalonePackages);
                 return;
             }
-            BuildRemovalPreview("Full Standalone Prep Preset", toRemove);
+            BuildRemovalPreview(Strings.CsVmTools_BloatwareManager_StandalonePrep, toRemove);
         }
 
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
@@ -1048,7 +1048,7 @@ namespace OmenCore.ViewModels
         public string Name => App.Name;
         public RemovalRisk Risk => App.RemovalRisk;
         public int EstimatedSeconds { get; }
-        public string EstimatedText => EstimatedSeconds <= 5 ? "< 5s" : $"~{EstimatedSeconds}s";
+        public string EstimatedText => EstimatedSeconds <= 5 ? Strings.CsVmTools_BloatwareManager_UnderFiveSeconds : Strings.Format(nameof(Strings.CsVmTools_BloatwareManager_ApproxSeconds), EstimatedSeconds);
         public string DependencyHint { get; }
 
         public bool IsSelected

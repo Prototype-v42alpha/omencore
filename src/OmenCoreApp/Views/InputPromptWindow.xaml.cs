@@ -1,4 +1,5 @@
 using System.Windows;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -10,8 +11,10 @@ namespace OmenCore.Views
         public InputPromptWindow(string title, string message)
         {
             InitializeComponent();
-            Title = title;
-            MessageText.Text = message;
+            Title = title == "Save DPI Profile" ? Strings.CsTray_SaveDpiProfile : title;
+            MessageText.Text = message == "Enter a name for the DPI profile:"
+                ? Strings.CsTray_SaveDpiProfilePrompt
+                : message;
             InputTextBox.Focus();
         }
 

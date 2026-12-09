@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using System.Windows.Media;
 using OmenCore.Models;
@@ -921,17 +922,21 @@ namespace OmenCore.ViewModels
         {
             if (HasDisplayablePower(watts, state))
             {
-                return $"{label} package power from monitoring telemetry.";
+                return Strings.IsVmCoreChineseUi
+                    ? Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerFromTelemetry), label)
+                    : $"{label} package power from monitoring telemetry.";
             }
 
             return state switch
             {
-                TelemetryDataState.Stale => $"{label} power telemetry is stale.",
-                TelemetryDataState.Invalid => $"{label} power telemetry returned an invalid value.",
-                TelemetryDataState.Unavailable => $"{label} power sensor is unavailable on this backend.",
-                TelemetryDataState.Inactive => $"{label} power telemetry is inactive.",
-                TelemetryDataState.Zero => $"{label} power sensor returned 0W; hiding it as unavailable.",
-                _ => $"{label} power telemetry is not available yet."
+                TelemetryDataState.Stale => Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerStale), label),
+                TelemetryDataState.Invalid => Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerInvalid), label),
+                TelemetryDataState.Unavailable => Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerUnavailable), label),
+                TelemetryDataState.Inactive => Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerInactive), label),
+                TelemetryDataState.Zero => Strings.IsVmCoreChineseUi
+                    ? Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerZero), label)
+                    : $"{label} power sensor returned 0W; hiding it as unavailable.",
+                _ => Strings.Format(nameof(Strings.CsVmCore_CpuGpuPowerPending), label)
             };
         }
 

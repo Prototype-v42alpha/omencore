@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Generic;
@@ -41,7 +42,7 @@ namespace OmenCore.ViewModels
         private bool _monitoringLowOverhead;
         private string _currentPerformanceMode = "Auto";
         private string _currentFanMode = "Auto";
-        private string _modeLinkStatus = "Decoupled fan/perf";
+        private string _modeLinkStatus = Strings.CsVmCore_DashboardModeDecoupled;
         private bool _disposed;
         private volatile bool _pendingUIUpdate; // Throttle BeginInvoke backlog
         private volatile bool _pendingFanTelemetryUIUpdate;
@@ -426,13 +427,13 @@ namespace OmenCore.ViewModels
                 var source = LatestMonitoringSample?.CpuTemperatureSource;
                 if (string.IsNullOrWhiteSpace(source))
                 {
-                    return "Temperature status";
+                    return (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_DashboardTemperatureStatus : "Temperature status");
                 }
 
                 var reason = LatestMonitoringSample?.CpuTemperatureSourceReason;
                 return string.IsNullOrWhiteSpace(reason)
-                    ? $"CPU temperature source: {source}"
-                    : $"CPU temperature source: {source}\n{reason}";
+                    ? (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_DashboardCpuTemperatureSource), source) : $"CPU temperature source: {source}")
+                    : (Strings.IsVmCoreChineseUi ? Strings.Format(nameof(Strings.CsVmCore_DashboardCpuTemperatureSourceDetail), source, reason) : $"CPU temperature source: {source}\n{reason}");
             }
         }
 
@@ -446,7 +447,7 @@ namespace OmenCore.ViewModels
             string.Equals(LatestMonitoringSample?.CpuTemperatureSource, "LHM Fallback", StringComparison.OrdinalIgnoreCase);
 
         public string GpuTempChipDisplay => LatestMonitoringSample?.GpuTemperatureState == TelemetryDataState.Inactive
-            ? "Idle"
+            ? (Strings.IsVmCoreChineseUi ? Strings.CsVmCore_DashboardIdle : "Idle")
             : FormatTemperatureForState(
                 GpuTemperature,
                 LatestMonitoringSample?.GpuTemperatureState ?? TelemetryDataState.Unknown);
@@ -454,39 +455,39 @@ namespace OmenCore.ViewModels
         public string SsdTempDisplay => FormatTemperature(LatestMonitoringSample?.SsdTemperatureC ?? 0);
 
         public string CpuSummary => LatestMonitoringSample == null 
-            ? "CPU telemetry unavailable" 
+            ? Strings.CsVmCore_CpuTelemetryUnavailable
             : LatestMonitoringSample.CpuPowerWatts > 0 
                 ? $"{(LatestMonitoringSample.CpuTemperatureC > 0 ? $"{LatestMonitoringSample.CpuTemperatureC:F0}°C" : "—°C")} • {LatestMonitoringSample.CpuLoadPercent:F0}% • {LatestMonitoringSample.CpuPowerWatts:F0}W"
-                : $"{(LatestMonitoringSample.CpuTemperatureC > 0 ? $"{LatestMonitoringSample.CpuTemperatureC:F0}°C" : "—°C")} • {LatestMonitoringSample.CpuLoadPercent:F0}% load";
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardCpuSummaryLoad), (LatestMonitoringSample.CpuTemperatureC > 0 ? $"{LatestMonitoringSample.CpuTemperatureC:F0}°C" : "—°C"), LatestMonitoringSample.CpuLoadPercent);
         public string GpuSummary => LatestMonitoringSample == null
-            ? "GPU telemetry unavailable"
+            ? Strings.CsVmCore_GpuTelemetryUnavailable
             : LatestMonitoringSample.GpuTemperatureState == TelemetryDataState.Inactive
-                ? $"dGPU idle • {LatestMonitoringSample.GpuLoadPercent:F0}% load{(LatestMonitoringSample.GpuVramUsageMb > 0 ? $" • {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}"
-                : $"{(LatestMonitoringSample.GpuTemperatureC > 0 ? $"{LatestMonitoringSample.GpuTemperatureC:F0}°C" : "—°C")} • {LatestMonitoringSample.GpuLoadPercent:F0}% load{(LatestMonitoringSample.GpuVramUsageMb > 0 ? $" • {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}";
-        public string MemorySummary => LatestMonitoringSample == null ? "Memory telemetry unavailable" : $"{LatestMonitoringSample.RamUsageGb:F1} / {LatestMonitoringSample.RamTotalGb:F0} GB";
-        public string StorageSummary => LatestMonitoringSample == null ? "Storage telemetry unavailable" 
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardGpuIdleSummary), LatestMonitoringSample.GpuLoadPercent, (LatestMonitoringSample.GpuVramUsageMb > 0 ? $" • {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty))
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardGpuSummaryLoad), (LatestMonitoringSample.GpuTemperatureC > 0 ? $"{LatestMonitoringSample.GpuTemperatureC:F0}°C" : "—°C"), LatestMonitoringSample.GpuLoadPercent, (LatestMonitoringSample.GpuVramUsageMb > 0 ? $" • {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty));
+        public string MemorySummary => LatestMonitoringSample == null ? Strings.CsVmCore_MemoryTelemetryUnavailable : $"{LatestMonitoringSample.RamUsageGb:F1} / {LatestMonitoringSample.RamTotalGb:F0} GB";
+        public string StorageSummary => LatestMonitoringSample == null ? Strings.CsVmCore_StorageTelemetryUnavailable
             : LatestMonitoringSample.SsdTemperatureC > 0 
-                ? $"SSD {LatestMonitoringSample.SsdTemperatureC:F0}°C • {LatestMonitoringSample.DiskUsagePercent:F0}% active"
-                : $"SSD —°C • {LatestMonitoringSample.DiskUsagePercent:F0}% active";
-        public string BatterySummary => LatestMonitoringSample == null ? "Battery unavailable" 
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardSsdSummary), LatestMonitoringSample.SsdTemperatureC, LatestMonitoringSample.DiskUsagePercent)
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardSsdSummaryMissingTemp), LatestMonitoringSample.DiskUsagePercent);
+        public string BatterySummary => LatestMonitoringSample == null ? Strings.CsVmCore_DashboardBatteryUnavailable
             : LatestMonitoringSample.IsOnAcPower 
-                ? $"{LatestMonitoringSample.BatteryChargePercent:F0}% • AC Power" 
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardBatteryOnAc), LatestMonitoringSample.BatteryChargePercent)
                 : $"{LatestMonitoringSample.BatteryChargePercent:F0}% • {LatestMonitoringSample.BatteryTimeRemaining}";
         public string CpuSummaryDisplay => LatestMonitoringSample == null
-            ? "CPU telemetry unavailable"
+            ? Strings.CsVmCore_CpuTelemetryUnavailable
             : LatestMonitoringSample.CpuPowerWatts > 0
                 ? $"{FormatTemperature(LatestMonitoringSample.CpuTemperatureC)} | {LatestMonitoringSample.CpuLoadPercent:F0}% | {LatestMonitoringSample.CpuPowerWatts:F0}W"
-                : $"{FormatTemperature(LatestMonitoringSample.CpuTemperatureC)} | {LatestMonitoringSample.CpuLoadPercent:F0}% load";
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardCpuChipLoad), FormatTemperature(LatestMonitoringSample.CpuTemperatureC), LatestMonitoringSample.CpuLoadPercent);
 
         public string GpuSummaryDisplay => LatestMonitoringSample == null
-            ? "GPU telemetry unavailable"
+            ? Strings.CsVmCore_GpuTelemetryUnavailable
             : LatestMonitoringSample.GpuTemperatureState == TelemetryDataState.Inactive
-                ? $"dGPU idle | {LatestMonitoringSample.GpuLoadPercent:F0}% load{(LatestMonitoringSample.GpuVramUsageMb > 0 ? $" | {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}"
-                : $"{FormatTemperature(LatestMonitoringSample.GpuTemperatureC)} | {LatestMonitoringSample.GpuLoadPercent:F0}% load{(LatestMonitoringSample.GpuVramUsageMb > 0 ? $" | {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty)}";
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardGpuIdleChip), LatestMonitoringSample.GpuLoadPercent, (LatestMonitoringSample.GpuVramUsageMb > 0 ? $" | {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty))
+                : Strings.Format(nameof(Strings.CsVmCore_DashboardGpuChipLoad), FormatTemperature(LatestMonitoringSample.GpuTemperatureC), LatestMonitoringSample.GpuLoadPercent, (LatestMonitoringSample.GpuVramUsageMb > 0 ? $" | {LatestMonitoringSample.GpuVramUsageMb:F0} MB VRAM" : string.Empty));
 
         public string StorageSummaryDisplay => LatestMonitoringSample == null
-            ? "Storage telemetry unavailable"
-            : $"SSD {FormatTemperature(LatestMonitoringSample.SsdTemperatureC)} | {LatestMonitoringSample.DiskUsagePercent:F0}% active";
+            ? Strings.CsVmCore_StorageTelemetryUnavailable
+            : Strings.Format(nameof(Strings.CsVmCore_DashboardSsdChip), FormatTemperature(LatestMonitoringSample.SsdTemperatureC), LatestMonitoringSample.DiskUsagePercent);
 
         private static string FormatTemperature(double temperature) =>
             temperature > 0 ? $"{temperature:F0}{CelsiusSuffix}" : MissingTemperatureDisplay;
@@ -501,7 +502,7 @@ namespace OmenCore.ViewModels
             };
 
         public string CpuClockSummary => LatestMonitoringSample == null || LatestMonitoringSample.CpuCoreClocksMhz.Count == 0
-            ? "Per-core clocks unavailable"
+            ? Strings.CsVmCore_CoreClocksUnavailable
             : string.Join(", ", LatestMonitoringSample.CpuCoreClocksMhz.Select((c, i) => $"C{i + 1}:{c:F0}MHz"));
         
         /// <summary>
@@ -513,7 +514,7 @@ namespace OmenCore.ViewModels
         /// Human-readable throttling status for display.
         /// </summary>
         public string ThrottlingSummary => LatestMonitoringSample == null 
-            ? "Unknown" 
+            ? Strings.CsVmCore_Unknown
             : LatestMonitoringSample.ThrottlingStatus;
         
         /// <summary>
@@ -524,12 +525,12 @@ namespace OmenCore.ViewModels
         
         // Power consumption and efficiency properties
         public string PowerConsumptionSummary => LatestMonitoringSample == null 
-            ? "Power telemetry unavailable"
+            ? Strings.CsVmCore_DashboardPowerUnavailable
             : LatestMonitoringSample.GpuTemperatureState == TelemetryDataState.Inactive
-                ? $"CPU: {LatestMonitoringSample.CpuPowerWatts:F0}W • GPU: inactive (Optimus)"
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardPowerOptimus), LatestMonitoringSample.CpuPowerWatts)
             : LatestMonitoringSample.CpuPowerWatts > 0 || LatestMonitoringSample.GpuPowerWatts > 0
-                ? $"CPU: {LatestMonitoringSample.CpuPowerWatts:F0}W • GPU: {LatestMonitoringSample.GpuPowerWatts:F0}W • Total: {LatestMonitoringSample.CpuPowerWatts + LatestMonitoringSample.GpuPowerWatts:F0}W"
-                : "Power sensors unavailable";
+                ? Strings.Format(nameof(Strings.CsVmCore_DashboardPowerTotal), LatestMonitoringSample.CpuPowerWatts, LatestMonitoringSample.GpuPowerWatts, LatestMonitoringSample.CpuPowerWatts + LatestMonitoringSample.GpuPowerWatts)
+                : Strings.CsVmCore_DashboardPowerSensorsUnavailable;
 
         public string PowerTotalDisplay
         {
@@ -552,20 +553,20 @@ namespace OmenCore.ViewModels
         {
             get
             {
-                if (LatestMonitoringSample == null) return "Efficiency data unavailable";
+                if (LatestMonitoringSample == null) return Strings.CsVmCore_DashboardEfficiencyUnavailable;
                 
                 var totalPower = LatestMonitoringSample.CpuPowerWatts + LatestMonitoringSample.GpuPowerWatts;
-                if (totalPower <= 0) return "Power data required for efficiency";
+                if (totalPower <= 0) return Strings.CsVmCore_DashboardEfficiencyNeedsPower;
                 
                 // Calculate performance per watt (rough estimate)
                 var cpuPerf = LatestMonitoringSample.CpuLoadPercent * LatestMonitoringSample.CpuCoreClocksMhz.Count;
                 var gpuPerf = LatestMonitoringSample.GpuLoadPercent;
                 var totalPerf = cpuPerf + gpuPerf;
                 
-                if (totalPerf <= 0) return "Performance data required";
+                if (totalPerf <= 0) return Strings.CsVmCore_DashboardEfficiencyNeedsPerformance;
                 
                 var efficiency = totalPerf / totalPower;
-                return $"{efficiency:F1} perf/W • {totalPower:F0}W total";
+                return Strings.Format(nameof(Strings.CsVmCore_DashboardEfficiencyValue), efficiency, totalPower);
             }
         }
         
@@ -576,9 +577,9 @@ namespace OmenCore.ViewModels
             get
             {
                 if (LatestMonitoringSample == null || LatestMonitoringSample.BatteryChargePercent <= 0)
-                    return "Battery capacity health unavailable";
+                    return Strings.CsVmCore_DashboardBatteryHealthUnavailable;
                 
-                return "Capacity health unavailable";
+                return Strings.CsVmCore_DashboardCapacityHealthUnavailable;
             }
         }
         
@@ -591,7 +592,7 @@ namespace OmenCore.ViewModels
             get
             {
                 if (_fanService?.FanTelemetry == null || _fanService.FanTelemetry.Count == 0)
-                    return "Fan curve unavailable";
+                    return Strings.CsVmCore_DashboardFanCurveUnavailable;
                 
                 var avgTemp = LatestMonitoringSample is { } sample
                     ? GetDashboardThermalProjectionTemps(sample).DefaultIfEmpty(0).Average()
@@ -627,8 +628,8 @@ namespace OmenCore.ViewModels
             {
                 var elapsed = DateTime.Now - _sessionStartTime;
                 if (elapsed.TotalHours >= 1)
-                    return $"{(int)elapsed.TotalHours}h {elapsed.Minutes}m";
-                return $"{elapsed.Minutes}m {elapsed.Seconds}s";
+                    return Strings.Format(nameof(Strings.CsVmCore_DashboardUptimeHours), (int)elapsed.TotalHours, elapsed.Minutes);
+                return Strings.Format(nameof(Strings.CsVmCore_DashboardUptimeMinutes), elapsed.Minutes, elapsed.Seconds);
             }
         }
         
@@ -661,7 +662,7 @@ namespace OmenCore.ViewModels
         {
             if (telemetry.RpmState == TelemetryDataState.Unavailable)
             {
-                return "RPM unavailable (fan responding)";
+                return Strings.CsVmCore_DashboardFanRpmUnavailable;
             }
 
             return $"{telemetry.SpeedRpm} RPM";
@@ -671,7 +672,7 @@ namespace OmenCore.ViewModels
         {
             if (telemetry.RpmState == TelemetryDataState.Unavailable)
             {
-                return "n/a";
+                return Strings.CsVmCore_DashboardNotAvailable;
             }
 
             return telemetry.SpeedRpm > 0 ? telemetry.SpeedRpm.ToString() : "--";
@@ -896,10 +897,10 @@ namespace OmenCore.ViewModels
         /// </summary>
         public string MonitoringHealthStatusText => _monitoringService.HealthStatus switch
         {
-            MonitoringHealthStatus.Healthy => "✓ Healthy",
-            MonitoringHealthStatus.Degraded => "⚠ Degraded",
-            MonitoringHealthStatus.Stale => "⛔ Stale",
-            _ => "? Unknown"
+            MonitoringHealthStatus.Healthy => Strings.CsVmCore_DashboardHealthHealthyIcon,
+            MonitoringHealthStatus.Degraded => Strings.CsVmCore_DashboardHealthDegradedIcon,
+            MonitoringHealthStatus.Stale => Strings.CsVmCore_DashboardHealthStaleIcon,
+            _ => Strings.CsVmCore_DashboardHealthUnknownIcon
         };
 
         public string MonitoringVisualState => _monitoringService.HealthStatus switch
@@ -912,10 +913,10 @@ namespace OmenCore.ViewModels
 
         public string MonitoringHealthLabel => _monitoringService.HealthStatus switch
         {
-            MonitoringHealthStatus.Healthy => "Healthy",
-            MonitoringHealthStatus.Degraded => "Degraded",
-            MonitoringHealthStatus.Stale => "Stale",
-            _ => "Unknown"
+            MonitoringHealthStatus.Healthy => Strings.CsVmCore_DashboardHealthHealthy,
+            MonitoringHealthStatus.Degraded => Strings.CsVmCore_DashboardHealthDegraded,
+            MonitoringHealthStatus.Stale => Strings.CsVmCore_DashboardHealthStale,
+            _ => Strings.CsVmCore_Unknown
         };
 
         public string FanVisualState => _fanService?.FanTelemetry.Count > 0 ? "confirmed" : "degraded";
@@ -960,17 +961,16 @@ namespace OmenCore.ViewModels
 
                 var reason = string.IsNullOrWhiteSpace(sample.AmdGpuTelemetryQuarantineReason)
                     ? string.Empty
-                    : $" Reason: {sample.AmdGpuTelemetryQuarantineReason}";
+                    : Strings.Format(nameof(Strings.CsVmCore_DashboardQuarantineReason), sample.AmdGpuTelemetryQuarantineReason);
 
-                return "AMD GPU telemetry is temporarily quarantined after a driver/library fault. " +
-                       "CPU, fan, memory, and system telemetry continue normally." + reason;
+                return Strings.CsVmCore_DashboardAmdQuarantine + reason;
             }
         }
 
         public string TelemetryStateBannerText => _monitoringService.HealthStatus switch
         {
-            MonitoringHealthStatus.Stale => "Telemetry stale: sensor data is delayed or frozen. OmenCore is attempting automatic recovery.",
-            MonitoringHealthStatus.Degraded => "Telemetry degraded: data quality reduced. Monitoring recovery is in progress.",
+            MonitoringHealthStatus.Stale => Strings.CsVmCore_DashboardTelemetryStale,
+            MonitoringHealthStatus.Degraded => Strings.CsVmCore_DashboardTelemetryDegraded,
             _ => string.Empty
         };
         
@@ -982,10 +982,10 @@ namespace OmenCore.ViewModels
             get
             {
                 var age = _monitoringService.LastSampleAge;
-                if (age == TimeSpan.MaxValue) return "No data";
-                if (age.TotalSeconds < 2) return "Just now";
-                if (age.TotalSeconds < 60) return $"{age.TotalSeconds:F0}s ago";
-                return $"{age.TotalMinutes:F0}m ago";
+                if (age == TimeSpan.MaxValue) return Strings.CsVmCore_DashboardNoData;
+                if (age.TotalSeconds < 2) return Strings.CsVmCore_DashboardJustNow;
+                if (age.TotalSeconds < 60) return Strings.Format(nameof(Strings.CsVmCore_DashboardSecondsAgo), age.TotalSeconds);
+                return Strings.Format(nameof(Strings.CsVmCore_DashboardMinutesAgo), age.TotalMinutes);
             }
         }
         

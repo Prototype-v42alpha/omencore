@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -163,22 +164,22 @@ namespace OmenCore.ViewModels
                 return null;
 
             if (string.IsNullOrWhiteSpace(profile.Name))
-                return "Profile name is required";
+                return Strings.CsVmTools_GameProfileManager_NameRequired;
 
             if (profile.Name.Length > 100)
-                return "Profile name must be 100 characters or less";
+                return Strings.CsVmTools_GameProfileManager_NameLength;
 
             if (string.IsNullOrWhiteSpace(profile.ExecutableName))
-                return "Executable name is required";
+                return Strings.CsVmTools_GameProfileManager_ExecutableRequired;
 
             if (!profile.ExecutableName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                return "Executable must end with .exe";
+                return Strings.CsVmTools_GameProfileManager_ExecutableExtension;
 
             if (profile.CpuCoreOffsetMv < -200 || profile.CpuCoreOffsetMv > 0)
-                return "CPU undervolt must be between -200 and 0 mV";
+                return Strings.CsVmTools_GameProfileManager_UndervoltRange;
 
             if (profile.Priority < 0 || profile.Priority > 100)
-                return "Priority must be between 0 and 100";
+                return Strings.CsVmTools_GameProfileManager_PriorityRange;
 
             return null;
         }
@@ -224,8 +225,8 @@ namespace OmenCore.ViewModels
                 if (SelectedProfile == null) return;
 
                 var result = MessageBox.Show(
-                    $"Delete profile '{SelectedProfile.Name}'?",
-                    "Confirm Delete",
+                    Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_DeletePrompt), SelectedProfile.Name),
+                    Strings.CsVmTools_GameProfileManager_ConfirmDelete,
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
 
@@ -241,7 +242,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logging.Error($"Failed to delete profile: {ex.Message}", ex);
-                MessageBox.Show($"Failed to delete profile: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_DeleteFailed), ex.Message), Strings.CsVmTools_GameProfileManager_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -251,14 +252,14 @@ namespace OmenCore.ViewModels
             {
                 var dialog = new OpenFileDialog
                 {
-                    Filter = "JSON Files (*.json)|*.json|All Files (*.*)|*.*",
-                    Title = "Import Game Profiles"
+                    Filter = Strings.CsVmTools_GameProfileManager_JsonFilter,
+                    Title = Strings.CsVmTools_GameProfileManager_ImportTitle
                 };
 
                 if (dialog.ShowDialog() == true)
                 {
                     var count = await _profileService.ImportProfilesAsync(dialog.FileName);
-                    MessageBox.Show($"Imported {count} profile(s)", "Import Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_ImportedCount), count), Strings.CsVmTools_GameProfileManager_ImportComplete, MessageBoxButton.OK, MessageBoxImage.Information);
                     FilterProfiles();
                     _logging.Info($"Imported {count} profiles from {dialog.FileName}");
                 }
@@ -266,7 +267,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logging.Error($"Failed to import profiles: {ex.Message}", ex);
-                MessageBox.Show($"Failed to import profiles: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_ImportFailed), ex.Message), Strings.CsVmTools_GameProfileManager_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -276,22 +277,22 @@ namespace OmenCore.ViewModels
             {
                 var dialog = new SaveFileDialog
                 {
-                    Filter = "JSON Files (*.json)|*.json|All Files (*.*)|*.*",
-                    Title = "Export Game Profiles",
+                    Filter = Strings.CsVmTools_GameProfileManager_JsonFilter,
+                    Title = Strings.CsVmTools_GameProfileManager_ExportTitle,
                     FileName = $"omencore-profiles-{DateTime.Now:yyyy-MM-dd}.json"
                 };
 
                 if (dialog.ShowDialog() == true)
                 {
                     await _profileService.ExportProfilesAsync(dialog.FileName);
-                    MessageBox.Show($"Exported {_profileService.Profiles.Count} profile(s)", "Export Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_ExportedCount), _profileService.Profiles.Count), Strings.CsVmTools_GameProfileManager_ExportComplete, MessageBoxButton.OK, MessageBoxImage.Information);
                     _logging.Info($"Exported profiles to {dialog.FileName}");
                 }
             }
             catch (Exception ex)
             {
                 _logging.Error($"Failed to export profiles: {ex.Message}", ex);
-                MessageBox.Show($"Failed to export profiles: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_ExportFailed), ex.Message), Strings.CsVmTools_GameProfileManager_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -301,8 +302,8 @@ namespace OmenCore.ViewModels
 
             var dialog = new OpenFileDialog
             {
-                Filter = "Executable Files (*.exe)|*.exe|All Files (*.*)|*.*",
-                Title = "Select Game Executable"
+                Filter = Strings.CsVmTools_GameProfileManager_ExecutableFilter,
+                Title = Strings.CsVmTools_GameProfileManager_SelectExecutable
             };
 
             if (dialog.ShowDialog() == true)
@@ -320,7 +321,7 @@ namespace OmenCore.ViewModels
                 ValidateSelectedProfile();
                 if (!IsProfileValid)
                 {
-                    MessageBox.Show(ValidationError, "Invalid Game Profile", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(ValidationError, Strings.CsVmTools_GameProfileManager_InvalidProfile, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -338,7 +339,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logging.Error($"Failed to save profiles: {ex.Message}", ex);
-                MessageBox.Show($"Failed to save profiles: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Strings.Format(nameof(Strings.CsVmTools_GameProfileManager_SaveFailed), ex.Message), Strings.CsVmTools_GameProfileManager_Error, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

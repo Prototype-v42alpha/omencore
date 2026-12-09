@@ -32,6 +32,10 @@
             <local:LatestFanSpeedConverter x:Key="LatestFanSpeedConverter" xmlns:local="clr-namespace:OmenCore.Utils" />
             <local:ZeroDoubleToPlaceholderConverter x:Key="ZeroDoubleToPlaceholderConverter" xmlns:local="clr-namespace:OmenCore.Utils" />
             <local:ModeDisplayNameConverter x:Key="ModeDisplayNameConverter" xmlns:local="clr-namespace:OmenCore.Utils" />
+            <local:LocalizedDisplayConverter x:Key="LocalizedDisplayConverter" xmlns:local="clr-namespace:OmenCore.Utils" />
+            <DataTemplate x:Key="LocalizedDisplayTemplate">
+                <TextBlock Text="{Binding Converter={StaticResource LocalizedDisplayConverter}, Mode=OneWay}" />
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -14,6 +14,7 @@ using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Utils;
 using OmenCore.Services.Diagnostics;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -56,7 +57,7 @@ namespace OmenCore.ViewModels
         // State
         private bool _isCleaning;
         private bool _isPageActive = true;
-        private string _statusMessage = "Done";
+        private string _statusMessage = Strings.CsVmTools_MemoryOptimizer_Done;
         private string _lastCleanResult = "";
         private bool _autoCleanEnabled;
         public ICommand CopyLastCleanCommand { get; }
@@ -95,12 +96,12 @@ namespace OmenCore.ViewModels
                 {
                     if (result.Success)
                     {
-                        LastCleanResult = $"Freed {result.FreedMB} MB  •  {result.OperationsSucceeded} ops succeeded" +
-                            (result.OperationsFailed > 0 ? $"  •  {result.OperationsFailed} failed" : "") +
+                        LastCleanResult = Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_FreedOperations), result.FreedMB, result.OperationsSucceeded) +
+                            (result.OperationsFailed > 0 ? Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_FailedOperations), result.OperationsFailed) : "") +
                             $"  •  {result.Timestamp:HH:mm:ss}" +
                             Environment.NewLine +
                             result.GetDeltaSummary();
-                        SetStatusDone($"Freed {result.FreedMB} MB");
+                        SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_FreedMemory), result.FreedMB));
 
                         // A clean that only ran because the auto/interval timer fired can freed a
                         // trivial amount on an already-quiet system - only worth interrupting the
@@ -112,7 +113,7 @@ namespace OmenCore.ViewModels
                     }
                     else
                     {
-                        LastCleanResult = $"Failed: {result.ErrorMessage}";
+                        LastCleanResult = Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_Failed), result.ErrorMessage);
                         SetStatusFailed(result.ErrorMessage);
                     }
                 });
@@ -401,9 +402,9 @@ namespace OmenCore.ViewModels
         public string PageFileText => $"{UsedPageFileMB / 1024.0:F1} / {TotalPageFileMB / 1024.0:F1} GB";
         public string StandbyListText => $"{StandbyListMB} MB";
         public string ModifiedPageListText => $"{ModifiedPageListMB} MB";
-        public string CompressedMemoryText => CompressedMemoryMB.HasValue ? $"{CompressedMemoryMB.Value} MB" : (MemoryCompressionEnabled ? "Enabled" : "Unavailable");
-        public string PhysicalMemorySummary => $"Used {UsedPhysicalGB} • Available {AvailablePhysicalGB} • Cache {SystemCacheMB / 1024.0:F1} GB";
-        public string VirtualMemorySummary => $"Commit {CommitText} • Page file {PageFileText}";
+        public string CompressedMemoryText => CompressedMemoryMB.HasValue ? $"{CompressedMemoryMB.Value} MB" : (MemoryCompressionEnabled ? Strings.CsVmTools_MemoryOptimizer_Enabled : Strings.CsVmTools_MemoryOptimizer_Unavailable);
+        public string PhysicalMemorySummary => Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_PhysicalSummary), UsedPhysicalGB, AvailablePhysicalGB, SystemCacheMB / 1024.0);
+        public string VirtualMemorySummary => Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_VirtualSummary), CommitText, PageFileText);
         public IEnumerable<double> RecentMemoryLoadHistory => _memoryHistory.Select(sample => (double)sample.LoadPercent);
         public bool HasMemoryHistory => _memoryHistory.Count >= 3;
         public string MemoryTrendSummary
@@ -412,7 +413,7 @@ namespace OmenCore.ViewModels
             {
                 if (_memoryHistory.Count == 0)
                 {
-                    return "No history collected yet.";
+                    return Strings.CsVmTools_MemoryOptimizer_NoHistory;
                 }
 
                 var loads = _memoryHistory.Select(sample => sample.LoadPercent).ToArray();
@@ -420,7 +421,7 @@ namespace OmenCore.ViewModels
                 var max = loads.Max();
                 var avg = loads.Average();
                 var span = _memoryHistory.Last().Timestamp - _memoryHistory.First().Timestamp;
-                return $"{span.TotalMinutes:F0} min history • avg {avg:F0}% • low {min}% • high {max}%";
+                return Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_HistorySummary), span.TotalMinutes, avg, min, max);
             }
         }
 
@@ -568,7 +569,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string AutoCleanCheckIntervalText => $"Every {_autoCleanCheckIntervalSeconds} sec";
+        public string AutoCleanCheckIntervalText => Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_CheckInterval), _autoCleanCheckIntervalSeconds);
 
         public bool GameAwareQuietWindowEnabled
         {
@@ -610,8 +611,8 @@ namespace OmenCore.ViewModels
         }
 
         public string MemoryCompressionStatusText => !MemoryCompressionSupported
-            ? "Memory compression status unavailable"
-            : (MemoryCompressionEnabled ? "Enabled" : "Disabled");
+            ? Strings.CsVmTools_MemoryOptimizer_CompressionUnavailable
+            : (MemoryCompressionEnabled ? Strings.CsVmTools_MemoryOptimizer_Enabled : Strings.CsVmTools_MemoryOptimizer_Disabled);
 
         public string NewExcludedProcessName
         {
@@ -668,7 +669,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string CleanEveryMinutesText => $"Every {CleanEveryMinutes} min";
+        public string CleanEveryMinutesText => Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_CleanInterval), CleanEveryMinutes);
 
         /// <summary>
         /// Gets or sets the selected memory cleaning profile (Conservative, Balanced, or Aggressive).
@@ -780,7 +781,7 @@ namespace OmenCore.ViewModels
             {
                 var flags = GetProfileFlags(_selectedProfile);
                 var preview = _memoryService.PreviewMemoryCleaning(flags, currentInfo);
-                CleanupPreviewText = $"This profile will free approximately {preview.EstimatedFreeMB} MB";
+                CleanupPreviewText = Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_CleanupPreview), preview.EstimatedFreeMB);
             }
             catch (Exception ex)
             {
@@ -877,7 +878,7 @@ namespace OmenCore.ViewModels
 
             if (TryAddExcludedProcessName(process.ProcessName))
             {
-                SetStatusDone($"Excluded {NormalizeProcessName(process.ProcessName)} from working-set trims");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_Excluded), NormalizeProcessName(process.ProcessName)));
             }
         }
 
@@ -974,17 +975,17 @@ namespace OmenCore.ViewModels
             }
 
             var target = !MemoryCompressionEnabled;
-            SetStatusAction(target ? "Enabling memory compression" : "Disabling memory compression");
+            SetStatusAction(target ? Strings.CsVmTools_MemoryOptimizer_EnablingCompression : Strings.CsVmTools_MemoryOptimizer_DisablingCompression);
             var success = _memoryService.SetMemoryCompressionEnabled(target);
             if (!success)
             {
-                SetStatusFailed("Failed to change memory compression state");
+                SetStatusFailed(Strings.CsVmTools_MemoryOptimizer_CompressionFailed);
                 return;
             }
 
             MemoryCompressionEnabled = target;
             OnPropertyChanged(nameof(MemoryCompressionStatusText));
-            SetStatusDone($"Memory compression {(target ? "enabled" : "disabled")}");
+            SetStatusDone(target ? Strings.CsVmTools_MemoryOptimizer_CompressionEnabled : Strings.CsVmTools_MemoryOptimizer_CompressionDisabled);
         }
 
         private void RefreshMemoryInfo()
@@ -1135,7 +1136,7 @@ namespace OmenCore.ViewModels
             try
             {
                 Clipboard.SetText(process.ProcessName);
-                SetStatusDone($"Copied {process.ProcessName}");
+                SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_Copied), process.ProcessName));
             }
             catch (Exception ex)
             {
@@ -1161,7 +1162,7 @@ namespace OmenCore.ViewModels
 
                 if (string.IsNullOrWhiteSpace(executablePath))
                 {
-                    SetStatusFailed("Process location unavailable");
+                    SetStatusFailed(Strings.CsVmTools_MemoryOptimizer_ProcessLocationUnavailable);
                     return;
                 }
 
@@ -1170,7 +1171,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logger.Warn($"Failed to open process location: {ex.Message}");
-                SetStatusFailed("Failed to open process location");
+                SetStatusFailed(Strings.CsVmTools_MemoryOptimizer_OpenProcessLocationFailed);
             }
         }
 
@@ -1179,13 +1180,13 @@ namespace OmenCore.ViewModels
             try
             {
                 IsCleaning = true;
-                SetStatusAction("Cleaning memory");
+                SetStatusAction(Strings.CsVmTools_MemoryOptimizer_Cleaning);
 
                 var result = await _memoryService.CleanMemoryAsync(flags);
 
                 if (result.Success)
                 {
-                    SetStatusDone($"Freed {result.FreedMB} MB");
+                    SetStatusDone(Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_FreedMemory), result.FreedMB));
                 }
                 else
                 {
@@ -1213,17 +1214,17 @@ namespace OmenCore.ViewModels
 
         private void SetStatusAction(string action)
         {
-            StatusMessage = $"{action.Trim().TrimEnd('.')}...";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_ActionInProgress), action.Trim().TrimEnd('.'));
         }
 
         private void SetStatusDone(string? details = null)
         {
-            StatusMessage = string.IsNullOrWhiteSpace(details) ? "Done" : $"Done: {details}";
+            StatusMessage = string.IsNullOrWhiteSpace(details) ? Strings.CsVmTools_MemoryOptimizer_Done : Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_DoneWithDetails), details);
         }
 
         private void SetStatusFailed(string? reason)
         {
-            StatusMessage = $"Failed: {reason}";
+            StatusMessage = Strings.Format(nameof(Strings.CsVmTools_MemoryOptimizer_Failed), reason);
         }
 
         public void Dispose()

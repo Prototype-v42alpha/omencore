@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -32,10 +33,25 @@ namespace OmenCore.ViewModels
 
         #region GPU Mode Switching
 
-        private string _currentGpuMode = "Detecting...";
+        private const string GpuModeDetecting = "Detecting...";
+        private const string GpuModeHybrid = "Hybrid (MSHybrid/Optimus)";
+        private const string GpuModeDiscrete = "Discrete GPU Only";
+        private const string GpuModeIntegrated = "Integrated GPU Only";
+        private const string GpuModeUnknown = "Unknown";
+        private const string GpuModeDetectionFailed = "Detection Failed";
+        private string _currentGpuMode = GpuModeDetecting;
         public string CurrentGpuMode
         {
-            get => _currentGpuMode;
+            get => _currentGpuMode switch
+            {
+                GpuModeDetecting => Strings.CsVmCore_Detecting,
+                GpuModeHybrid => Strings.CsVmCore_MaintenanceGpuHybrid,
+                GpuModeDiscrete => Strings.CsVmCore_MaintenanceGpuDiscrete,
+                GpuModeIntegrated => Strings.CsVmCore_MaintenanceGpuIntegrated,
+                GpuModeUnknown => Strings.CsVmCore_Unknown,
+                GpuModeDetectionFailed => Strings.CsVmCore_MaintenanceDetectionFailed,
+                _ => _currentGpuMode
+            };
             private set
             {
                 if (_currentGpuMode != value)
@@ -51,8 +67,8 @@ namespace OmenCore.ViewModels
         public bool GpuModeSwitchingUnsupported => !GpuModeSwitchingSupported;
 
         public string GpuModeSwitchingStatusText => GpuModeSwitchingSupported
-            ? "BIOS WMI GPU switching is available."
-            : $"GPU mode switching is unavailable through OmenCore: {_gpuSwitchService.UnsupportedReason}";
+            ? Strings.CsVmCore_MaintenanceGpuSwitchAvailable
+            : Strings.Format(nameof(Strings.CsVmCore_MaintenanceGpuSwitchUnavailable), _gpuSwitchService.UnsupportedReason);
 
         public ObservableCollection<GpuSwitchMode> GpuSwitchModes { get; } = new();
         public GpuSwitchMode? SelectedGpuMode { get; set; }
@@ -125,15 +141,15 @@ namespace OmenCore.ViewModels
             try
             {
                 var states = _telemetryServices.Query();
-                if (states.Count == 0) { HpTelemetryStatus = "No HP telemetry services found on this system."; return; }
+                if (states.Count == 0) { HpTelemetryStatus = Strings.CsVmCore_MaintenanceNoHpTelemetry; return; }
                 var off = states.Count(s => s.StartType == HpTelemetryServiceControl.Disabled);
-                HpTelemetryStatus = $"{states.Count} HP service(s) found, {off} disabled" +
-                                    (states.Any(s => s.Managed) ? " (Restore available)." : ".");
+                HpTelemetryStatus = Strings.Format(nameof(Strings.CsVmCore_MaintenanceHpServiceCount), states.Count, off) +
+                                    (states.Any(s => s.Managed) ? Strings.CsVmCore_MaintenanceHpRestoreAvailable : Strings.CsVmCore_EndPeriod);
             }
             catch (Exception ex)
             {
                 _logging.Warn($"HP telemetry status failed: {ex.Message}");
-                HpTelemetryStatus = "Could not read HP service state.";
+                HpTelemetryStatus = Strings.CsVmCore_MaintenanceReadServiceFailed;
             }
         }
 
@@ -152,7 +168,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 _logging.Warn($"HP telemetry change failed: {ex.Message}");
-                System.Windows.Application.Current?.Dispatcher.Invoke(() => HpTelemetryStatus = "Failed: " + ex.Message);
+                System.Windows.Application.Current?.Dispatcher.Invoke(() => HpTelemetryStatus = Strings.CsVmCore_FailurePrefix + ex.Message);
             }
         });
 
@@ -188,7 +204,7 @@ namespace OmenCore.ViewModels
 
         public bool HasCleanupSteps => OmenCleanupSteps.Count > 0;
 
-        private string _cleanupStatus = "Status: Not checked";
+        private string _cleanupStatus = Strings.CsVmCore_CleanupNotChecked;
         public string CleanupStatus
         {
             get => _cleanupStatus;
@@ -231,7 +247,7 @@ namespace OmenCore.ViewModels
 
         public bool IsNotLoading => !IsLoading;
 
-        private string _loadingMessage = "Loading...";
+        private string _loadingMessage = Strings.CsVmCore_Loading;
         public string LoadingMessage
         {
             get => _loadingMessage;
@@ -299,12 +315,12 @@ namespace OmenCore.ViewModels
                 var mode = _gpuSwitchService.DetectCurrentMode();
                 CurrentGpuMode = mode switch
                 {
-                    GpuSwitchMode.Hybrid => "Hybrid (MSHybrid/Optimus)",
-                    GpuSwitchMode.Discrete => "Discrete GPU Only",
-                    GpuSwitchMode.Integrated => "Integrated GPU Only",
-                    _ => "Unknown"
+                    GpuSwitchMode.Hybrid => GpuModeHybrid,
+                    GpuSwitchMode.Discrete => GpuModeDiscrete,
+                    GpuSwitchMode.Integrated => GpuModeIntegrated,
+                    _ => GpuModeUnknown
                 };
-                _logging.Info($"Detected GPU mode: {CurrentGpuMode}");
+                _logging.Info($"Detected GPU mode: {_currentGpuMode}");
             }
             catch (Exception ex)
             {
@@ -313,7 +329,7 @@ namespace OmenCore.ViewModels
                     operation: "DetectGpuMode",
                     message: "Failed to detect GPU mode",
                     ex: ex);
-                CurrentGpuMode = "Detection Failed";
+                CurrentGpuMode = GpuModeDetectionFailed;
             }
         }
 
@@ -345,10 +361,8 @@ namespace OmenCore.ViewModels
 
                     // Show restart prompt
                     var result = System.Windows.MessageBox.Show(
-                        $"GPU mode has been set to {targetMode}.\n\n" +
-                        "A system restart is required for changes to take effect.\n\n" +
-                        "Would you like to restart now?",
-                        "Restart Required - OmenCore",
+                        Strings.Format(nameof(Strings.CsVmCore_MaintenanceGpuRestartPrompt), targetMode),
+                        Strings.CsVmCore_MaintenanceRestartTitle,
                         System.Windows.MessageBoxButton.YesNo,
                         System.Windows.MessageBoxImage.Question);
 
@@ -362,8 +376,8 @@ namespace OmenCore.ViewModels
                 {
                     _logging.Error("✗ GPU mode switch failed");
                     System.Windows.MessageBox.Show(
-                        "Failed to switch GPU mode. Please check the logs for details.",
-                        "GPU Mode Switch Failed",
+                        Strings.CsVmCore_MaintenanceGpuSwitchError,
+                        Strings.CsVmCore_MaintenanceGpuSwitchErrorTitle,
                         System.Windows.MessageBoxButton.OK,
                         System.Windows.MessageBoxImage.Error);
                 }
@@ -447,9 +461,9 @@ namespace OmenCore.ViewModels
                     };
 
                     var result = await _cleanupService.CleanupAsync(options);
-                    CleanupStatus = result.Success ? "✓ Cleanup complete - restart recommended" : "⚠ Cleanup failed";
+                    CleanupStatus = result.Success ? Strings.CsVmCore_MaintenanceCleanupDone : Strings.CsVmCore_MaintenanceCleanupFailed;
                     CleanupComplete = result.Success;
-                }, "Running HP Omen cleanup...");
+                }, Strings.CsVmCore_MaintenanceCleanupRunning);
             }
             finally
             {
@@ -483,7 +497,7 @@ namespace OmenCore.ViewModels
                 {
                     _logging.Error($"✗ Failed to create restore point: {result.Message}");
                 }
-            }, "Creating system restore point...");
+            }, Strings.CsVmCore_MaintenanceRestorePointCreating);
         }
 
         public void Dispose()

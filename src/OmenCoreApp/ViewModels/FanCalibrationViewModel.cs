@@ -9,6 +9,7 @@ using OmenCore.Hardware;
 using OmenCore.Services;
 using OmenCore.Services.FanCalibration;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.ViewModels
 {
@@ -21,7 +22,7 @@ namespace OmenCore.ViewModels
         private readonly LoggingService _logging;
         private CancellationTokenSource? _cts;
 
-        private string _status = "Not started";
+        private string _status = Strings.CsVmTools_FanCalibration_NotStarted;
         private int _progress = 0;
         private bool _isCalibrating = false;
         private string _calibrationInfo = "";
@@ -97,7 +98,7 @@ namespace OmenCore.ViewModels
         private async Task StartCalibrationAsync()
         {
             IsCalibrating = true;
-            Status = "Preparing calibration...";
+            Status = Strings.CsVmTools_FanCalibration_Preparing;
             Progress = 0;
             CalibrationSteps.Clear();
 
@@ -105,16 +106,16 @@ namespace OmenCore.ViewModels
 
             try
             {
-                Status = "Running calibration wizard...";
+                Status = Strings.CsVmTools_FanCalibration_RunningWizard;
                 await _calibrationService.StartCalibrationAsync(_cts.Token);
             }
             catch (OperationCanceledException)
             {
-                Status = "Calibration cancelled";
+                Status = Strings.CsVmTools_FanCalibration_Cancelled;
             }
             catch (Exception ex)
             {
-                Status = $"Error: {ex.Message}";
+                Status = Strings.Format(nameof(Strings.CsVmTools_FanCalibration_Error), ex.Message);
                 _logging.Error($"Calibration error: {ex.Message}", ex);
             }
             finally
@@ -129,7 +130,7 @@ namespace OmenCore.ViewModels
         {
             _cts?.Cancel();
             _calibrationService.CancelCalibration();
-            Status = "Cancelling...";
+            Status = Strings.CsVmTools_FanCalibration_Cancelling;
         }
 
         private void OnCalibrationStepCompleted(object? sender, CalibrationStep step)
@@ -142,11 +143,11 @@ namespace OmenCore.ViewModels
                     Level = step.Level,
                     Fan0Rpm = step.Fan0Rpm,
                     Fan1Rpm = step.Fan1Rpm,
-                    Status = "✓ Complete"
+                    Status = Strings.CsVmTools_FanCalibration_Complete
                 });
 
                 Progress = _calibrationService.CalibrationProgress;
-                Status = $"Testing level {step.Level}... ({Progress}% complete)";
+                Status = Strings.Format(nameof(Strings.CsVmTools_FanCalibration_TestingLevel), step.Level, Progress);
             });
         }
 
@@ -154,7 +155,7 @@ namespace OmenCore.ViewModels
         {
             DispatcherHelper.RunOnUiThread(() =>
             {
-                Status = "✓ Calibration complete!";
+                Status = Strings.CsVmTools_FanCalibration_CalibrationComplete;
                 Progress = 100;
                 IsCalibrating = false;
                 UpdateCalibrationInfo();
@@ -166,7 +167,7 @@ namespace OmenCore.ViewModels
         {
             DispatcherHelper.RunOnUiThread(() =>
             {
-                Status = $"⚠ Error: {error}";
+                Status = Strings.Format(nameof(Strings.CsVmTools_FanCalibration_CalibrationError), error);
                 IsCalibrating = false;
             });
         }
@@ -176,17 +177,17 @@ namespace OmenCore.ViewModels
             var profile = _calibrationService.ActiveProfile;
             if (profile == null || !profile.IsValid)
             {
-                CalibrationInfo = "No calibration data available. Run the calibration wizard to measure your fan's actual performance.";
+                CalibrationInfo = Strings.CsVmTools_FanCalibration_NoData;
             }
             else
             {
                 var age = DateTime.Now - profile.CalibratedAt;
-                CalibrationInfo = $"Calibrated for: {profile.ModelName}\n" +
-                                  $"Max Level: {profile.MaxLevel}\n" +
-                                  $"Min Spin Level: {profile.MinSpinLevel}\n" +
-                                  $"CPU Fan Max: {profile.Fan0MaxRpm} RPM\n" +
-                                  $"GPU Fan Max: {profile.Fan1MaxRpm} RPM\n" +
-                                  $"Last calibrated: {profile.CalibratedAt:g} ({age.TotalDays:F0} days ago)";
+                CalibrationInfo = Strings.Format(nameof(Strings.CsVmTools_FanCalibration_CalibratedFor), profile.ModelName) +
+                                  Strings.Format(nameof(Strings.CsVmTools_FanCalibration_MaxLevel), profile.MaxLevel) +
+                                  Strings.Format(nameof(Strings.CsVmTools_FanCalibration_MinLevel), profile.MinSpinLevel) +
+                                  Strings.Format(nameof(Strings.CsVmTools_FanCalibration_CpuMax), profile.Fan0MaxRpm) +
+                                  Strings.Format(nameof(Strings.CsVmTools_FanCalibration_GpuMax), profile.Fan1MaxRpm) +
+                                  Strings.Format(nameof(Strings.CsVmTools_FanCalibration_LastCalibrated), profile.CalibratedAt, age.TotalDays);
             }
         }
 

@@ -17,6 +17,7 @@ using OmenCore.Services;
 using OmenCore.Utils;
 using OmenCore.ViewModels;
 using OmenCore.Views;
+using OmenCore.Localization;
 
 namespace OmenCore
 {
@@ -322,16 +323,8 @@ namespace OmenCore
             {
                 Logging.Warn("OMEN Desktop PC detected - desktop support is experimental");
                 var result = MessageBox.Show(
-                    "⚠️ OMEN Desktop PC Detected ⚠️\n\n" +
-                    "OmenCore has experimental support for OMEN Desktop systems (25L, 30L, 35L, 40L, 45L).\n\n" +
-                    "Desktop fan control uses different hardware interfaces than laptops. " +
-                    "Some features may not work correctly:\n\n" +
-                    "• Fan speed control may be limited or unavailable\n" +
-                    "• Temperature monitoring should work normally\n" +
-                    "• RGB control is supported\n\n" +
-                    "If you experience any issues, please report them on GitHub or Discord.\n\n" +
-                    "Do you want to continue?",
-                    "OMEN Desktop - Experimental Support",
+                    Strings.CsTray_AppDesktopPrompt,
+                    Strings.CsTray_AppDesktopTitle,
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
                 
@@ -1182,19 +1175,11 @@ namespace OmenCore
 
         private void PromptDriverInstallation()
         {
-            var recommendedBackend = "PawnIO (bundled with installer builds)";
+            var recommendedBackend = Strings.CsTray_AppRecommendedDriver;
 
             var result = MessageBox.Show(
-                "Some hardware-control features require a driver backend.\n\n" +
-                "Depending on your system, you can use:\n" +
-                "• PawnIO (Secure Boot compatible)\n" +
-                "• WMI-only mode (monitoring and many controls still work)\n\n" +
-                "Without a supported driver backend, these features may be disabled:\n" +
-                "• Direct EC fan control (some models)\n" +
-                "• CPU undervolting and TCC offset (Intel MSR)\n\n" +
-                $"Recommended: {recommendedBackend}\n\n" +
-                "Use the OmenCore installer to add PawnIO, or continue without driver-dependent features.",
-                "Optional Driver Backend - OmenCore",
+                string.Format(Strings.CsTray_AppOptionalDriverPrompt, recommendedBackend),
+                Strings.CsTray_AppOptionalDriverTitle,
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
 
@@ -1494,17 +1479,12 @@ namespace OmenCore
 
                 bool rtssRunning = IsRtssRunning();
                 string detail = rtssRunning
-                    ? "RivaTuner Statistics Server (RTSS) is running and its D3D hooks have corrupted OmenCore's render thread."
-                    : "A D3D/DXGI overlay hook (possibly RTSS, an overlay tool, or a game anti-cheat) has corrupted OmenCore's render thread.";
+                    ? Strings.CsTray_AppRenderRtss
+                    : Strings.CsTray_AppRenderHook;
 
                 MessageBox.Show(
-                    $"{detail}\n\n" +
-                    "OmenCore has switched to software rendering for this session to prevent further crashes.\n\n" +
-                    "To permanently fix this:\n" +
-                    "  • Close RTSS / MSI Afterburner overlay before starting OmenCore, OR\n" +
-                    "  • Enable 'Software Rendering' in OmenCore Settings → General\n\n" +
-                    "OmenCore will continue running. Restart the app for full GPU-accelerated rendering once the overlay is closed.",
-                    "OmenCore — Render Conflict Detected",
+                    string.Format(Strings.CsTray_AppRenderConflictPrompt, detail),
+                    Strings.CsTray_AppRenderConflictTitle,
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return;
@@ -1657,18 +1637,14 @@ namespace OmenCore
             string message;
             if (isNvmlCrash)
             {
-                message = $"OmenCore crashed due to an NVIDIA driver issue.\n\n" +
-                          $"This is a known issue with NVML (NVIDIA Management Library) during high GPU load " +
-                          $"such as gaming or benchmarks.\n\n" +
-                          $"Recommendation: Update your NVIDIA drivers to the latest version.\n\n" +
-                          $"Error: {ex.Message}";
+                message = string.Format(Strings.CsTray_AppNvmlCrash, ex.Message);
             }
             else
             {
-                message = $"OmenCore hit an unexpected error:\n{ex.Message}\n\nSee %LOCALAPPDATA%\\OmenCore for full logs.";
+                message = string.Format(Strings.CsTray_AppUnexpectedCrash, ex.Message);
             }
             
-            MessageBox.Show(message, "OmenCore Crash", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(message, Strings.CsTray_AppCrashTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             Current?.Shutdown();
         }
     }

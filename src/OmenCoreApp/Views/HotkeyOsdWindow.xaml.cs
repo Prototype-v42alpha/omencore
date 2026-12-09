@@ -5,6 +5,8 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using System.Windows.Forms;
 using OmenCore.Models;
+using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -45,10 +47,7 @@ namespace OmenCore.Views
             var now = DateTime.UtcNow;
             if (IsVisible && (now - _lastShowUtc).TotalMilliseconds < MinReshowMs)
             {
-                ModeCategory.Text = category;
-                ModeName.Text = modeName;
-                ModeIcon.Text = GetModeIcon(category, modeName);
-                TriggerText.Text = hotkeyDescription ?? "via Hotkey";
+                UpdateModeDisplay(category, modeName, hotkeyDescription);
                 UpdateAccentColor(modeName);
                 _dismissTimer.Stop();
                 _dismissTimer.Interval = TimeSpan.FromMilliseconds(_dismissDurationMs);
@@ -63,10 +62,7 @@ namespace OmenCore.Views
             _dismissTimer.Stop();
             
             // Update content
-            ModeCategory.Text = category;
-            ModeName.Text = modeName;
-            ModeIcon.Text = GetModeIcon(category, modeName);
-            TriggerText.Text = hotkeyDescription ?? "via Hotkey";
+            UpdateModeDisplay(category, modeName, hotkeyDescription);
             
             // Update accent color based on mode
             UpdateAccentColor(modeName);
@@ -124,6 +120,48 @@ namespace OmenCore.Views
                 ModeCategory.Visibility = Visibility.Visible;
                 TriggerText.Visibility = Visibility.Visible;
             }
+        }
+
+        private void UpdateModeDisplay(string category, string modeName, string? hotkeyDescription)
+        {
+            ModeCategory.Text = LocalizedDisplayConverter.Localize(category);
+            ModeName.Text = LocalizedDisplayConverter.Localize(modeName);
+            ModeIcon.Text = LocalizeModeIcon(GetModeIcon(category, modeName));
+            TriggerText.Text = FormatHotkeyDescription(hotkeyDescription);
+        }
+
+        private static string LocalizeModeIcon(string icon) =>
+            Strings.IsChineseUi() ? icon switch
+            {
+                "PERF" => Strings.CsTray_OsdIconPerf,
+                "QUIET" => Strings.CsTray_OsdIconQuiet,
+                "BAL" => Strings.CsTray_OsdIconBal,
+                "FAN" => Strings.CsTray_OsdIconFan,
+                "PWR" => Strings.CsTray_OsdIconPwr,
+                "ECO" => Strings.CsTray_OsdIconEco,
+                "SYS" => Strings.CsTray_OsdIconSys,
+                "BST" => Strings.CsTray_OsdIconBst,
+                "OSD" => Strings.CsTray_OsdIconOsd,
+                _ => icon
+            } : icon;
+
+        private const string HotkeyDescriptionPrefix = "via Hotkey (";
+
+        private static string FormatHotkeyDescription(string? description)
+        {
+            if (description == null)
+            {
+                return Strings.CsTray_OsdViaHotkey;
+            }
+
+            if (Strings.IsChineseUi() && description.StartsWith(HotkeyDescriptionPrefix, StringComparison.Ordinal) &&
+                description.EndsWith(")", StringComparison.Ordinal))
+            {
+                var trigger = description[HotkeyDescriptionPrefix.Length..^1];
+                return string.Format(Strings.CsTray_OsdViaHotkeyNamed, LocalizedDisplayConverter.Localize(trigger));
+            }
+
+            return description;
         }
 
         private void PositionWindow()

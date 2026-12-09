@@ -12,6 +12,7 @@ using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Services.Diagnostics;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -128,7 +129,7 @@ namespace OmenCore.Views
         private string _fpsDetailDisplay = "";
         private Brush _fpsAccentBrush = FpsGoodBrush;
         private string _frametimeDisplay = "0.0ms";
-        private string _fanMode = "Auto";
+        private string _fanMode = LocalizedDisplayConverter.Localize("Auto");
         private string _performanceMode = "";
         private double _frametime;
         private string _clockTime = "";
@@ -676,13 +677,13 @@ namespace OmenCore.Views
                 }
                 else
                 {
-                    NetworkLatency = "N/A";
+                    NetworkLatency = Strings.CsTray_NotAvailable;
                     NetworkLatencyColor = Brushes.Gray;
                 }
             }
             catch (Exception ex)
             {
-                NetworkLatency = "N/A";
+                NetworkLatency = Strings.CsTray_NotAvailable;
                 NetworkLatencyColor = Brushes.Gray;
                 App.Logging.Debug($"OSD network latency update failed: {ex.Message}");
             }
@@ -781,8 +782,8 @@ namespace OmenCore.Views
 
                             fpsSnapshot = OsdFpsDisplayFormatter.Unavailable(
                                 _rtssService == null
-                                    ? "RTSS disabled"
-                                    : "FPS needs RTSS running (RivaTuner Statistics Server)");
+                                    ? Strings.CsTray_OsdRtssDisabled
+                                    : Strings.CsTray_OsdRtssRequired);
                         }
 
                         ApplyFpsSnapshot(fpsSnapshot);
@@ -811,7 +812,7 @@ namespace OmenCore.Views
                         }
                         else
                         {
-                            BatteryPercent = "AC";
+                            BatteryPercent = Strings.CsTray_OsdAc;
                             BatteryColor = StatusGoodBrush;
                         }
                     }
@@ -874,7 +875,7 @@ namespace OmenCore.Views
                 // Get fan mode from fan service
                 if (_showFanMode && _fanService != null)
                 {
-                    FanMode = _fanService.ActivePresetName ?? "Auto";
+                    FanMode = LocalizedDisplayConverter.Localize(_fanService.ActivePresetName ?? "Auto");
                 }
                 
                 // Get RAM usage from monitoring sample
@@ -1079,11 +1080,27 @@ namespace OmenCore.Views
         {
             Fps = snapshot.Fps;
             FpsLabel = snapshot.Label;
-            FpsDisplay = snapshot.Display;
-            FpsDetailDisplay = snapshot.Detail;
+            FpsDisplay = snapshot.Display == "N/A" ? Strings.CsTray_NotAvailable : snapshot.Display;
+            FpsDetailDisplay = LocalizeFpsDetail(snapshot.Detail);
             FpsAccentBrush = GetFpsBrush(snapshot.State);
             Frametime = snapshot.FrametimeMs;
             FrametimeDisplay = snapshot.FrametimeDisplay;
+        }
+
+        private static string LocalizeFpsDetail(string detail)
+        {
+            if (!Strings.IsChineseUi() || string.IsNullOrEmpty(detail))
+            {
+                return detail;
+            }
+
+            return detail switch
+            {
+                "RTSS waiting for frames" => Strings.CsTray_OsdRtssWaiting,
+                "FPS unavailable" => Strings.CsTray_OsdFpsUnavailable,
+                _ => detail.Replace("avg ", Strings.CsTray_OsdFpsAverage, StringComparison.Ordinal)
+                           .Replace("min ", Strings.CsTray_OsdFpsMinimum, StringComparison.Ordinal)
+            };
         }
 
         private static Brush GetFpsBrush(OsdFpsDisplayState state)

@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Navigation;
 using OmenCore.Services;
 using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -18,7 +19,7 @@ namespace OmenCore.Views
         {
             InitializeComponent();
             _updateService = new AutoUpdateService(App.Logging, "https://api.github.com/repos/theantipopau/omencore/releases/latest");
-            VersionText.Text = $"Version {AppVersionProvider.GetVersionString()}";
+            VersionText.Text = string.Format(Strings.CsTray_AboutVersion, AppVersionProvider.GetVersionString());
         }
 
         private async void CheckUpdatesClicked(object sender, RoutedEventArgs e)
@@ -27,7 +28,7 @@ namespace OmenCore.Views
             
             _isCheckingUpdates = true;
             CheckUpdatesButton.IsEnabled = false;
-            SetStatus("Checking for updates...", "TextSecondaryBrush");
+            SetStatus(Strings.CsTray_UpdatesChecking, "TextSecondaryBrush");
             
             try
             {
@@ -36,13 +37,13 @@ namespace OmenCore.Views
                 if (result.UpdateAvailable && result.LatestVersion != null)
                 {
                     var latest = result.LatestVersion;
-                    SetStatus($"Update available: v{latest.VersionString}", "SuccessBrush");
+                    SetStatus(string.Format(Strings.CsTray_UpdatesAvailableStatus, latest.VersionString), "SuccessBrush");
 
                     if (string.IsNullOrWhiteSpace(latest.DownloadUrl))
                     {
                         var openRelease = MessageBox.Show(
-                            "A new version is available on GitHub. Open the release page now?",
-                            "Update Available",
+                            Strings.CsTray_UpdatesReleasePrompt,
+                            Strings.CsTray_UpdatesAvailableTitle,
                             MessageBoxButton.YesNo,
                             MessageBoxImage.Information);
 
@@ -55,33 +56,33 @@ namespace OmenCore.Views
                     }
 
                     var msgResult = MessageBox.Show(
-                        $"A new version is available!\n\nCurrent: {result.CurrentVersion.VersionString}\nLatest: {latest.VersionString}\n\nWould you like to download and install it now?",
-                        "Update Available",
+                        string.Format(Strings.CsTray_UpdatesInstallPrompt, result.CurrentVersion.VersionString, latest.VersionString),
+                        Strings.CsTray_UpdatesAvailableTitle,
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Information);
 
                     if (msgResult == MessageBoxResult.Yes)
                     {
-                        SetStatus("Downloading update...", "TextSecondaryBrush");
+                        SetStatus(Strings.CsTray_UpdatesDownloading, "TextSecondaryBrush");
                         var installerPath = await _updateService.DownloadUpdateAsync(latest);
 
                         if (installerPath != null)
                         {
-                            SetStatus("Installing update...", "TextSecondaryBrush");
+                            SetStatus(Strings.CsTray_UpdatesInstalling, "TextSecondaryBrush");
                             var installResult = await _updateService.InstallUpdateAsync(installerPath);
                             if (!installResult.Success)
                             {
-                                SetStatus(installResult.Message, "AccentBrush");
+                                SetStatus(LocalizeUpdateResult(installResult.Message), "AccentBrush");
                             }
                         }
                         else
                         {
-                                SetStatus("Download failed. Open GitHub releases to install manually.", "AccentBrush");
+                                SetStatus(Strings.CsTray_UpdatesDownloadFailedHint, "AccentBrush");
                                 if (!string.IsNullOrWhiteSpace(latest.ChangelogUrl))
                                 {
                                     var openGitHub = MessageBox.Show(
-                                        "The update could not be downloaded or verified.\n\nOpen GitHub releases to download manually?",
-                                        "Update Download Failed",
+                                        Strings.CsTray_UpdatesDownloadFailedPrompt,
+                                        Strings.CsTray_UpdatesDownloadFailedTitle,
                                         MessageBoxButton.YesNo,
                                         MessageBoxImage.Warning);
                                     if (openGitHub == MessageBoxResult.Yes)
@@ -92,12 +93,12 @@ namespace OmenCore.Views
                 }
                 else
                 {
-                    SetStatus(result.Message, "TextSecondaryBrush");
+                    SetStatus(LocalizeUpdateResult(result.Message), "TextSecondaryBrush");
                 }
             }
             catch (Exception ex)
             {
-                SetStatus($"Update check failed: {ex.Message}", "AccentBrush");
+                SetStatus(string.Format(Strings.CsTray_UpdatesCheckFailed, ex.Message), "AccentBrush");
             }
             finally
             {
@@ -135,6 +136,39 @@ namespace OmenCore.Views
             {
                 DragMove();
             }
+        }
+
+        private const string PortableUpdatePrefix = "This is the portable version of OmenCore, which can't replace itself while it's running. The update has been downloaded to ";
+        private const string PortableUpdateSuffix = ". Close OmenCore, then extract that zip over your current OmenCore folder.";
+
+        private static string LocalizeUpdateResult(string message)
+        {
+            if (!Strings.IsChineseUi())
+            {
+                return message;
+            }
+
+            return message switch
+            {
+                "No release data returned from GitHub." => Strings.CsTray_UpdatesNoRelease,
+                "Invalid release data from server." => Strings.CsTray_UpdatesInvalidRelease,
+                "You are running the latest version." => Strings.CsTray_UpdatesLatest,
+                "Installer file not found." => Strings.CsTray_UpdatesInstallerMissing,
+                "Downloaded file is not a valid Windows executable. The download may have been corrupted. Please try again or download manually from GitHub." => Strings.CsTray_UpdatesInvalidInstaller,
+                "Update installer launched. Application will restart after installation." => Strings.CsTray_UpdatesInstallerLaunched,
+                _ when message.StartsWith("Invalid version format: ", StringComparison.Ordinal) =>
+                    string.Format(Strings.CsTray_UpdatesInvalidVersion, message[24..]),
+                _ when message.StartsWith("Network error: ", StringComparison.Ordinal) =>
+                    string.Format(Strings.CsTray_UpdatesNetworkError, message[15..]),
+                _ when message.StartsWith("Update check failed: ", StringComparison.Ordinal) =>
+                    string.Format(Strings.CsTray_UpdatesCheckFailed, message[21..]),
+                _ when message.StartsWith("Installation failed: ", StringComparison.Ordinal) =>
+                    string.Format(Strings.CsTray_UpdatesInstallFailed, message[21..]),
+                _ when message.StartsWith(PortableUpdatePrefix, StringComparison.Ordinal) &&
+                       message.EndsWith(PortableUpdateSuffix, StringComparison.Ordinal) =>
+                    string.Format(Strings.CsTray_UpdatesPortable, message[PortableUpdatePrefix.Length..^PortableUpdateSuffix.Length]),
+                _ => message
+            };
         }
 
         private void SetStatus(string message, string brushResourceKey)

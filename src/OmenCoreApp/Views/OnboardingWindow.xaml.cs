@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using OmenCore.Models;
 using OmenCore.Services;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -30,18 +31,18 @@ namespace OmenCore.Views
             var fb = _config?.EcDevicePath;
             if (!string.IsNullOrWhiteSpace(fb))
             {
-                FanBackendText.Text = "EC (Embedded Controller)";
+                FanBackendText.Text = Strings.CsTray_OnboardingEc;
                 FanBackendDot.Fill = (Brush)FindResource("SuccessBrush");
             }
             else
             {
-                FanBackendText.Text = "WMI / BIOS";
+                FanBackendText.Text = Strings.CsTray_OnboardingWmi;
                 FanBackendDot.Fill = (Brush)FindResource("WarningBrush");
             }
 
-            MonitoringText.Text = "Hardware monitoring active";
+            MonitoringText.Text = Strings.CsTray_OnboardingMonitoring;
             MonitoringDot.Fill = (Brush)FindResource("SuccessBrush");
-            DriverText.Text = "Check Settings → Status for driver details";
+            DriverText.Text = Strings.CsTray_OnboardingDriver;
             DriverDot.Fill = (Brush)FindResource("TextTertiaryBrush");
         }
 

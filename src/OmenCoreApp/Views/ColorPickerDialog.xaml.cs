@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using OmenCore.Utils;
+using OmenCore.Localization;
 
 namespace OmenCore.Views
 {
@@ -21,7 +23,7 @@ namespace OmenCore.Views
         /// <param name="zoneName">Zone name (e.g., "Left", "Middle-L")</param>
         public void SetZoneInfo(int zoneNumber, string zoneName)
         {
-            SubtitleText.Text = $"Zone {zoneNumber} - {zoneName}";
+            SubtitleText.Text = string.Format(Strings.CsTray_ColorZone, zoneNumber, LocalizedDisplayConverter.Localize(zoneName));
         }
 
         /// <summary>

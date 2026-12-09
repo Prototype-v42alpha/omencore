@@ -14,6 +14,7 @@ using OmenCore.Models;
 using OmenCore.Services;
 using OmenCore.Services.Diagnostics;
 using OmenCore.Views;
+using OmenCore.Localization;
 
 namespace OmenCore.Utils
 {
@@ -23,6 +24,7 @@ namespace OmenCore.Utils
     public class TrayIconService : IDisposable
     {
         private readonly TaskbarIcon _trayIcon;
+        private readonly bool _useChineseUi = Strings.IsChineseUi();
         private const string TrayRefreshTimerRegistryName = "TrayIconRefresh";
         private const int TrayRefreshIntervalMs = 2000;
         private readonly IDisposable _updateTimerSubscription;
@@ -145,27 +147,27 @@ namespace OmenCore.Utils
             contextMenu.Items.Add(new Separator());
 
             // ═══ LIVE STATUS ═══
-            _cpuTempMenuItem = new MenuItem { Header = "CPU: --°C · --%", IsEnabled = false };
+            _cpuTempMenuItem = new MenuItem { Header = Strings.CsTray_InitialCpu, IsEnabled = false };
             _cpuTempMenuItem.FontFamily = AppFonts.Monospace;
             contextMenu.Items.Add(_cpuTempMenuItem);
 
-            _gpuTempMenuItem = new MenuItem { Header = "GPU: --°C · --%", IsEnabled = false };
+            _gpuTempMenuItem = new MenuItem { Header = Strings.CsTray_InitialGpu, IsEnabled = false };
             _gpuTempMenuItem.FontFamily = AppFonts.Monospace;
             contextMenu.Items.Add(_gpuTempMenuItem);
 
-            _monitoringHealthMenuItem = new MenuItem { Header = "Monitor: Unknown", IsEnabled = false };
+            _monitoringHealthMenuItem = new MenuItem { Header = Strings.CsTray_InitialMonitoring, IsEnabled = false };
             _monitoringHealthMenuItem.FontFamily = AppFonts.Monospace;
             contextMenu.Items.Add(_monitoringHealthMenuItem);
 
-            _ramMenuItem = new MenuItem { Header = "RAM: —/— GB", IsEnabled = false };
+            _ramMenuItem = new MenuItem { Header = Strings.CsTray_InitialMemory, IsEnabled = false };
             _ramMenuItem.FontFamily = AppFonts.Monospace;
             contextMenu.Items.Add(_ramMenuItem);
 
-            _fanStatusMenuItem = new MenuItem { Header = "Fan: Auto · —", IsEnabled = false };
+            _fanStatusMenuItem = new MenuItem { Header = Strings.CsTray_InitialFan, IsEnabled = false };
             _fanStatusMenuItem.FontFamily = AppFonts.Monospace;
             contextMenu.Items.Add(_fanStatusMenuItem);
 
-            _batteryMenuItem = new MenuItem { Header = "Battery: —", IsEnabled = false };
+            _batteryMenuItem = new MenuItem { Header = Strings.CsTray_InitialBattery, IsEnabled = false };
             _batteryMenuItem.FontFamily = AppFonts.Monospace;
             _batteryMenuItem.Visibility = Visibility.Collapsed;
             contextMenu.Items.Add(_batteryMenuItem);
@@ -173,15 +175,15 @@ namespace OmenCore.Utils
             contextMenu.Items.Add(new Separator());
 
             // ═══ QUICK PROFILES (Combined Fan + Performance) ═══
-            var quickProfileMenuItem = new MenuItem { Header = "Quick Profile" };
+            var quickProfileMenuItem = new MenuItem { Header = Strings.CsTray_QuickProfile };
 
-            var profilePerformance = new MenuItem { Header = "Performance — Gaming cooling + Performance mode" };
+            var profilePerformance = new MenuItem { Header = Strings.CsTray_QuickPerformance };
             profilePerformance.Click += (s, e) => QuickProfileChangeRequested?.Invoke("Performance");
-            var profileBalanced = new MenuItem { Header = "Balanced — Auto cooling + Balanced mode" };
+            var profileBalanced = new MenuItem { Header = Strings.CsTray_QuickBalanced };
             profileBalanced.Click += (s, e) => QuickProfileChangeRequested?.Invoke("Balanced");
-            var profileQuiet = new MenuItem { Header = "Quiet — Quiet fans + Power saving" };
+            var profileQuiet = new MenuItem { Header = Strings.CsTray_QuickQuiet };
             profileQuiet.Click += (s, e) => QuickProfileChangeRequested?.Invoke("Quiet");
-            var profileCustom = new MenuItem { Header = "Custom — User-defined fans + power settings" };
+            var profileCustom = new MenuItem { Header = Strings.CsTray_QuickCustom };
             profileCustom.Click += (s, e) => QuickProfileChangeRequested?.Invoke("Custom");
 
             quickProfileMenuItem.Items.Add(profilePerformance);
@@ -220,7 +222,7 @@ namespace OmenCore.Utils
             // Single-click Max Fan shortcut — previously only reachable via Advanced > Fan
             // Control > Max (three menu levels deep). Kept alongside that entry rather than
             // replacing it; this mirrors how OGH exposes a single-click Max option.
-            var maxFanQuickItem = new MenuItem { Header = "Max Fan" };
+            var maxFanQuickItem = new MenuItem { Header = Strings.CsTray_MaxFan };
             maxFanQuickItem.Click += (s, e) => SetFanMode("Max");
             contextMenu.Items.Add(maxFanQuickItem);
 
@@ -229,7 +231,7 @@ namespace OmenCore.Utils
             // matching the lazy-refresh pattern used by the other dynamic submenus below.
             if (_notificationService != null)
             {
-                var notificationsMenuItem = new MenuItem { Header = "Recent Notifications" };
+                var notificationsMenuItem = new MenuItem { Header = Strings.CsTray_RecentNotifications };
                 notificationsMenuItem.ItemContainerStyle = menuItemStyle;
                 notificationsMenuItem.SubmenuOpened += (s, e) =>
                 {
@@ -238,7 +240,7 @@ namespace OmenCore.Utils
                     var recent = _notificationService.GetRecentNotifications(10).ToList();
                     if (recent.Count == 0)
                     {
-                        notificationsMenuItem.Items.Add(new MenuItem { Header = "No notifications yet", IsEnabled = false });
+                        notificationsMenuItem.Items.Add(new MenuItem { Header = Strings.CsTray_NoNotifications, IsEnabled = false });
                     }
                     else
                     {
@@ -246,7 +248,7 @@ namespace OmenCore.Utils
                         {
                             var item = new MenuItem
                             {
-                                Header = $"{n.Title} — {n.TimeAgo}",
+                                Header = $"{n.Title} — {FormatLocalizedNotificationTime(n)}",
                                 ToolTip = n.Message,
                                 FontWeight = n.IsRead ? FontWeights.Normal : FontWeights.Bold
                             };
@@ -256,7 +258,7 @@ namespace OmenCore.Utils
                         }
 
                         notificationsMenuItem.Items.Add(new Separator());
-                        var clearItem = new MenuItem { Header = "Clear All" };
+                        var clearItem = new MenuItem { Header = Strings.CsTray_ClearAll };
                         clearItem.Click += (s2, e2) => _notificationService.ClearAllNotifications();
                         notificationsMenuItem.Items.Add(clearItem);
                     }
@@ -288,21 +290,21 @@ namespace OmenCore.Utils
             // Report a Problem — always-visible entry point for diagnostics export, independent
             // of Lite/Advanced mode. Previously only reachable via Settings (gated behind
             // ShowAdvancedControls/non-Lite mode) or a command buried in SettingsView.xaml.
-            var reportProblemItem = new MenuItem { Header = "Report a Problem" };
+            var reportProblemItem = new MenuItem { Header = Strings.CsTray_ReportProblem };
             reportProblemItem.Click += (s, e) => ReportProblemRequested?.Invoke();
             contextMenu.Items.Add(reportProblemItem);
 
             // ═══ ADVANCED CONTROLS ═══
-            var advancedMenuItem = new MenuItem { Header = "Advanced" };
+            var advancedMenuItem = new MenuItem { Header = Strings.CsTray_Advanced };
 
             // Fan submenu
-            _fanModeMenuItem = new MenuItem { Header = "Fan Control" };
+            _fanModeMenuItem = new MenuItem { Header = Strings.CsTray_FanControl };
             
-            _fanAutoMenuItem = new MenuItem { Header = "✓ Auto — System controlled" };
+            _fanAutoMenuItem = new MenuItem { Header = "✓ " + Strings.CsTray_FanAuto };
             _fanAutoMenuItem.Click += (s, e) => SetFanMode("Auto");
-            _fanMaxMenuItem = new MenuItem { Header = "   Max — Maximum cooling" };
+            _fanMaxMenuItem = new MenuItem { Header = "   " + Strings.CsTray_FanMax };
             _fanMaxMenuItem.Click += (s, e) => SetFanMode("Max");
-            _fanQuietMenuItem = new MenuItem { Header = "   Quiet — Reduced noise" };
+            _fanQuietMenuItem = new MenuItem { Header = "   " + Strings.CsTray_FanQuiet };
             _fanQuietMenuItem.Click += (s, e) => SetFanMode("Quiet");
             
             _fanModeMenuItem.Items.Add(_fanAutoMenuItem);
@@ -335,13 +337,13 @@ namespace OmenCore.Utils
             advancedMenuItem.Items.Add(_fanModeMenuItem);
 
             // Performance submenu
-            _performanceModeMenuItem = new MenuItem { Header = "Power Profile" };
+            _performanceModeMenuItem = new MenuItem { Header = Strings.CsTray_PowerProfile };
             
-            _perfQuietMenuItem = new MenuItem { Header = "   Power Saver — Battery life" };
+            _perfQuietMenuItem = new MenuItem { Header = "   " + Strings.CsTray_PerfQuiet };
             _perfQuietMenuItem.Click += (s, e) => SetPerformanceMode("Quiet");
-            _perfBalancedMenuItem = new MenuItem { Header = "✓ Balanced — Default" };
+            _perfBalancedMenuItem = new MenuItem { Header = "✓ " + Strings.CsTray_PerfBalanced };
             _perfBalancedMenuItem.Click += (s, e) => SetPerformanceMode("Balanced");
-            _perfPerformanceMenuItem = new MenuItem { Header = "   Performance — Max power" };
+            _perfPerformanceMenuItem = new MenuItem { Header = "   " + Strings.CsTray_PerfPerformance };
             _perfPerformanceMenuItem.Click += (s, e) => SetPerformanceMode("Performance");
             
             _performanceModeMenuItem.Items.Add(_perfQuietMenuItem);
@@ -374,13 +376,13 @@ namespace OmenCore.Utils
             advancedMenuItem.Items.Add(_performanceModeMenuItem);
 
             // Display submenu
-            _displayMenuItem = new MenuItem { Header = "Display" };
+            _displayMenuItem = new MenuItem { Header = Strings.CsTray_Display };
 
-            var refreshHigh = new MenuItem { Header = "High Refresh — Gaming mode" };
+            var refreshHigh = new MenuItem { Header = Strings.CsTray_RefreshHigh };
             refreshHigh.Click += (s, e) => SetHighRefreshRate();
-            var refreshLow = new MenuItem { Header = "Low Refresh — Save power" };
+            var refreshLow = new MenuItem { Header = Strings.CsTray_RefreshLow };
             refreshLow.Click += (s, e) => SetLowRefreshRate();
-            var refreshToggle = new MenuItem { Header = "Toggle Refresh Rate" };
+            var refreshToggle = new MenuItem { Header = Strings.CsTray_ToggleRefresh };
             refreshToggle.Click += (s, e) => ToggleRefreshRate();
             
             _displayMenuItem.Items.Add(refreshHigh);
@@ -388,7 +390,7 @@ namespace OmenCore.Utils
             _displayMenuItem.Items.Add(refreshToggle);
             _displayMenuItem.Items.Add(new Separator());
 
-            var displayOff = new MenuItem { Header = "Turn Off Display" };
+            var displayOff = new MenuItem { Header = Strings.CsTray_TurnOffDisplay };
             displayOff.Click += (s, e) => TurnOffDisplay();
             _displayMenuItem.Items.Add(displayOff);
 
@@ -420,16 +422,16 @@ namespace OmenCore.Utils
             advancedMenuItem.Items.Add(_displayMenuItem);
             
             // GPU Power submenu (v2.7.0)
-            _gpuPowerMenuItem = new MenuItem { Header = "GPU Power" };
+            _gpuPowerMenuItem = new MenuItem { Header = Strings.CsTray_GpuPower };
             
-            _gpuPowerMinMenuItem = new MenuItem { Header = "   Minimum — Base TGP, best battery" };
+            _gpuPowerMinMenuItem = new MenuItem { Header = "   " + Strings.CsTray_GpuMinimum };
             _gpuPowerMinMenuItem.Click += (s, e) => RequestGpuPowerChange("Minimum");
-            _gpuPowerMedMenuItem = new MenuItem { Header = "✓ Medium — Custom TGP" };
+            _gpuPowerMedMenuItem = new MenuItem { Header = "✓ " + Strings.CsTray_GpuMedium };
             _gpuPowerMedMenuItem.Click += (s, e) => RequestGpuPowerChange("Medium");
-            _gpuPowerMaxMenuItem = new MenuItem { Header = "   Maximum — TGP + Dynamic Boost" };
+            _gpuPowerMaxMenuItem = new MenuItem { Header = "   " + Strings.CsTray_GpuMaximum };
             _gpuPowerMaxMenuItem.Click += (s, e) => RequestGpuPowerChange("Maximum");
             // Same list as the Tuning page offers; without it a profile set to Extended showed Medium here (#142).
-            _gpuPowerExtMenuItem = new MenuItem { Header = GpuPowerExtendedHeader(_currentGpuPowerLevel) };
+            _gpuPowerExtMenuItem = new MenuItem { Header = FormatLocalizedGpuPowerExtendedHeader(_currentGpuPowerLevel) };
             _gpuPowerExtMenuItem.Click += (s, e) => RequestGpuPowerChange("Extended");
             
             _gpuPowerMenuItem.Items.Add(_gpuPowerMinMenuItem);
@@ -463,17 +465,17 @@ namespace OmenCore.Utils
             advancedMenuItem.Items.Add(_gpuPowerMenuItem);
             
             // Keyboard backlight toggle (v2.7.0)
-            _keyboardBacklightMenuItem = new MenuItem { Header = "Keyboard Backlight" };
+            _keyboardBacklightMenuItem = new MenuItem { Header = Strings.CsTray_KeyboardBacklight };
             
-            var kbOff = new MenuItem { Header = "   Off" };
+            var kbOff = new MenuItem { Header = "   " + Strings.CsTray_ValueOff };
             kbOff.Click += (s, e) => RequestKeyboardBacklight(0);
-            var kbLow = new MenuItem { Header = "   Low" };
+            var kbLow = new MenuItem { Header = "   " + Strings.CsTray_ValueLow };
             kbLow.Click += (s, e) => RequestKeyboardBacklight(1);
-            var kbMed = new MenuItem { Header = "   Medium" };
+            var kbMed = new MenuItem { Header = "   " + Strings.CsTray_ValueMedium };
             kbMed.Click += (s, e) => RequestKeyboardBacklight(2);
-            var kbHigh = new MenuItem { Header = "✓ High" };
+            var kbHigh = new MenuItem { Header = "✓ " + Strings.CsTray_ValueHigh };
             kbHigh.Click += (s, e) => RequestKeyboardBacklight(3);
-            var kbToggle = new MenuItem { Header = "Toggle" };
+            var kbToggle = new MenuItem { Header = Strings.CsTray_Toggle };
             kbToggle.Click += (s, e) => RequestKeyboardBacklightToggle();
             
             _keyboardBacklightMenuItem.Items.Add(kbOff);
@@ -538,24 +540,24 @@ namespace OmenCore.Utils
             contextMenu.Items.Add(new Separator());
 
             // ═══ ACTIONS ═══
-            var showItem = new MenuItem { Header = "Open Dashboard" };
+            var showItem = new MenuItem { Header = Strings.CsTray_OpenDashboard };
             showItem.Click += (s, e) => _showMainWindow();
             contextMenu.Items.Add(showItem);
             
             var stayOnTopEnabled = App.Configuration.Config.StayOnTop;
             _stayOnTopMenuItem = new MenuItem
             {
-                Header = stayOnTopEnabled ? "Stay on Top ✓" : "Stay on Top",
+                Header = stayOnTopEnabled ? Strings.CsTray_StayOnTopChecked : Strings.CsTray_StayOnTop,
                 ToolTip = stayOnTopEnabled
-                    ? "Keep OmenCore above other windows (On)"
-                    : "Keep OmenCore above other windows (Off)"
+                    ? Strings.CsTray_StayOnTopOn
+                    : Strings.CsTray_StayOnTopOff
             };
             _stayOnTopMenuItem.Click += (s, e) => ToggleStayOnTop();
             contextMenu.Items.Add(_stayOnTopMenuItem);
 
             contextMenu.Items.Add(new Separator());
 
-            var checkUpdateItem = new MenuItem { Header = "Check for Updates" };
+            var checkUpdateItem = new MenuItem { Header = Strings.CsTray_CheckUpdates };
             checkUpdateItem.Click += (s, e) => CheckForUpdatesRequested?.Invoke();
             contextMenu.Items.Add(checkUpdateItem);
 
@@ -564,7 +566,7 @@ namespace OmenCore.Utils
             // from "Check for Updates" right above it, same convention most tray apps use.
             contextMenu.Items.Add(new Separator());
 
-            var exitItem = new MenuItem { Header = "Exit OmenCore" };
+            var exitItem = new MenuItem { Header = Strings.CsTray_Exit };
             exitItem.Click += (s, e) => _shutdownApp();
             contextMenu.Items.Add(exitItem);
 
@@ -591,7 +593,7 @@ namespace OmenCore.Utils
         {
             if (_disposed || _latestSample == null)
             {
-                const string noDataTooltip = "OmenCore - No Data";
+                var noDataTooltip = Strings.CsTray_NoData;
                 if (!string.Equals(_lastTooltipText, noDataTooltip, StringComparison.Ordinal))
                 {
                     _trayIcon.ToolTipText = noDataTooltip;
@@ -634,8 +636,8 @@ namespace OmenCore.Utils
                 var fan1Rpm = _latestSample.Fan1Rpm;
                 var fan2Rpm = _latestSample.Fan2Rpm;
                 var fanLine = fan2Rpm > 0 
-                    ? $"CPU Fan: {fan1Rpm} · GPU Fan: {fan2Rpm} RPM" 
-                    : (fan1Rpm > 0 ? $"Fan: {fan1Rpm} RPM" : "Fan: —");
+                    ? string.Format(Strings.CsTray_FanRpmBoth, fan1Rpm, fan2Rpm)
+                    : (fan1Rpm > 0 ? string.Format(Strings.CsTray_FanRpm, fan1Rpm) : Strings.CsTray_FanRpmMissing);
                     
                 var gpuPower = _latestSample.GpuPowerWatts;
                 var gpuPowerDisplay = gpuPower > 0 ? $" · {gpuPower:F0}W" : "";
@@ -643,41 +645,41 @@ namespace OmenCore.Utils
                 var batteryPercent = _latestSample.BatteryChargePercent;
                 var isAc = _latestSample.IsOnAcPower;
                 var powerLine = batteryPercent > 0 || isAc
-                    ? $"{batteryPercent:F0}% · {(isAc ? "AC Power" : "Battery")}"
+                    ? $"{batteryPercent:F0}% · {(isAc ? Strings.CsTray_AcPower : Strings.CsTray_Battery)}"
                     : "";
                 
                 var toolTipText = $"OmenCore v{_appVersion}\n" +
                                   $"━━━━━━━━━━━━━━━━━━\n" +
-                                  $"CPU: {cpuTempStr} @ {cpuLoad:F0}%\n" +
-                                  $"GPU: {gpuTempStr} @ {gpuLoad:F0}%{gpuPowerDisplay}\n" +
-                                  $"RAM: {memUsedGb:F1}/{memTotalGb:F1} GB ({memPercent:F0}%)\n" +
-                                  $"{fanLine} | {_currentPerformanceMode}\n" +
-                                  $"Fan/Perf: {(_linkFanToPerformanceMode ? "Linked" : "Decoupled")}\n" +
+                                  string.Format(Strings.CsTray_TooltipCpu, cpuTempStr, cpuLoad) +
+                                  string.Format(Strings.CsTray_TooltipGpu, gpuTempStr, gpuLoad, gpuPowerDisplay) +
+                                  string.Format(Strings.CsTray_MemoryStatus, memUsedGb, memTotalGb, memPercent) + "\n" +
+                                  $"{fanLine} | {LocalizedDisplayConverter.Localize(_currentPerformanceMode)}\n" +
+                                  string.Format(Strings.CsTray_FanPerfLink, _linkFanToPerformanceMode ? Strings.CsTray_Linked : Strings.CsTray_Decoupled) +
                                   (powerLine.Length > 0 ? $"{powerLine}\n" : "") +
-                                  $"Monitor: {_monitoringHealth}\n" +
+                                  FormatLocalizedMonitoringHeader(_monitoringHealth) + "\n" +
                                   $"━━━━━━━━━━━━━━━━━━\n" +
-                                  $"Left-click to open dashboard";
+                                  Strings.CsTray_OpenDashboardHint;
                 if (!string.Equals(_lastTooltipText, toolTipText, StringComparison.Ordinal))
                 {
                     _trayIcon.ToolTipText = toolTipText;
                     _lastTooltipText = toolTipText;
                 }
 
-                SetMenuHeaderIfChanged(_cpuTempMenuItem, $"CPU: {cpuTempStr} · {cpuLoad:F0}%");
-                SetMenuHeaderIfChanged(_gpuTempMenuItem, $"GPU: {gpuTempStr} · {gpuLoad:F0}%");
-                SetMenuHeaderIfChanged(_monitoringHealthMenuItem, BuildMonitoringHealthHeaderText(_monitoringHealth));
-                SetMenuHeaderIfChanged(_ramMenuItem, $"RAM: {memUsedGb:F1}/{memTotalGb:F1} GB ({memPercent:F0}%)");
+                SetMenuHeaderIfChanged(_cpuTempMenuItem, string.Format(Strings.CsTray_CpuStatus, cpuTempStr, cpuLoad));
+                SetMenuHeaderIfChanged(_gpuTempMenuItem, string.Format(Strings.CsTray_GpuStatus, gpuTempStr, gpuLoad));
+                SetMenuHeaderIfChanged(_monitoringHealthMenuItem, FormatLocalizedMonitoringHeader(_monitoringHealth));
+                SetMenuHeaderIfChanged(_ramMenuItem, string.Format(Strings.CsTray_MemoryStatus, memUsedGb, memTotalGb, memPercent));
 
                 var fanRpmStr = fan2Rpm > 0
                     ? $"CPU {fan1Rpm} · GPU {fan2Rpm} RPM"
                     : (fan1Rpm > 0 ? $"{fan1Rpm} RPM" : "—");
-                SetMenuHeaderIfChanged(_fanStatusMenuItem, $"Fan: {_currentFanMode} · {fanRpmStr}");
+                SetMenuHeaderIfChanged(_fanStatusMenuItem, string.Format(Strings.CsTray_FanStatus, LocalizedDisplayConverter.Localize(_currentFanMode), fanRpmStr));
 
                 if (_batteryMenuItem != null)
                 {
                     if (batteryPercent > 0 || isAc)
                     {
-                        SetMenuHeaderIfChanged(_batteryMenuItem, $"{batteryPercent:F0}% · {(isAc ? "Charging" : "On Battery")}");
+                        SetMenuHeaderIfChanged(_batteryMenuItem, $"{batteryPercent:F0}% · {(isAc ? Strings.CsTray_Charging : Strings.CsTray_OnBattery)}");
                         SetMenuVisibilityIfChanged(_batteryMenuItem, Visibility.Visible);
                     }
                     else
@@ -740,7 +742,7 @@ namespace OmenCore.Utils
             _pendingFanModeRequest = mode;
             if (_fanModeMenuItem != null)
             {
-                _fanModeMenuItem.Header = BuildFanModeHeader();
+                _fanModeMenuItem.Header = FormatLocalizedFanHeader();
             }
 
             FanModeChangeRequested?.Invoke(mode);
@@ -757,11 +759,11 @@ namespace OmenCore.Utils
             var isQuiet = FanModeNameResolver.IsQuietAlias(activeMode);
 
             if (_fanAutoMenuItem != null)
-                _fanAutoMenuItem.Header = (isAuto ? "✓" : "  ") + " Auto — System controlled";
+                _fanAutoMenuItem.Header = (isAuto ? "✓" : "  ") + " " + Strings.CsTray_FanAuto;
             if (_fanMaxMenuItem != null)
-                _fanMaxMenuItem.Header = (isMax ? "✓" : "  ") + " Max — Maximum cooling";
+                _fanMaxMenuItem.Header = (isMax ? "✓" : "  ") + " " + Strings.CsTray_FanMax;
             if (_fanQuietMenuItem != null)
-                _fanQuietMenuItem.Header = (isQuiet ? "✓" : "  ") + " Quiet — Reduced noise";
+                _fanQuietMenuItem.Header = (isQuiet ? "✓" : "  ") + " " + Strings.CsTray_FanQuiet;
         }
 
         private void SetPerformanceMode(string mode)
@@ -769,7 +771,7 @@ namespace OmenCore.Utils
             _currentPerformanceMode = PerformanceModeNameResolver.Normalize(mode);
             if (_performanceModeMenuItem != null)
             {
-                _performanceModeMenuItem.Header = BuildPerformanceModeHeaderText(_currentPerformanceMode);
+                _performanceModeMenuItem.Header = FormatLocalizedPerformanceHeader(_currentPerformanceMode);
             }
             
             // v2.6.1: Update checkmarks on performance menu items
@@ -786,11 +788,11 @@ namespace OmenCore.Utils
         {
             var canonicalMode = PerformanceModeNameResolver.Normalize(activeMode);
             if (_perfBalancedMenuItem != null)
-                _perfBalancedMenuItem.Header = (canonicalMode == "Balanced" ? "✓" : "  ") + " Balanced — Default";
+                _perfBalancedMenuItem.Header = (canonicalMode == "Balanced" ? "✓" : "  ") + " " + Strings.CsTray_PerfBalanced;
             if (_perfPerformanceMenuItem != null)
-                _perfPerformanceMenuItem.Header = (canonicalMode == "Performance" ? "✓" : "  ") + " Performance — Max power";
+                _perfPerformanceMenuItem.Header = (canonicalMode == "Performance" ? "✓" : "  ") + " " + Strings.CsTray_PerfPerformance;
             if (_perfQuietMenuItem != null)
-                _perfQuietMenuItem.Header = (canonicalMode == "Quiet" ? "✓" : "  ") + " Power Saver — Battery life";
+                _perfQuietMenuItem.Header = (canonicalMode == "Quiet" ? "✓" : "  ") + " " + Strings.CsTray_PerfQuiet;
         }
         
         /// <summary>
@@ -810,13 +812,13 @@ namespace OmenCore.Utils
         private void UpdateGpuPowerCheckmarks(string activeLevel)
         {
             if (_gpuPowerMinMenuItem != null)
-                _gpuPowerMinMenuItem.Header = (activeLevel == "Minimum" ? "✓" : "  ") + " Minimum — Base TGP, best battery";
+                _gpuPowerMinMenuItem.Header = (activeLevel == "Minimum" ? "✓" : "  ") + " " + Strings.CsTray_GpuMinimum;
             if (_gpuPowerMedMenuItem != null)
-                _gpuPowerMedMenuItem.Header = (activeLevel == "Medium" ? "✓" : "  ") + " Medium — Custom TGP";
+                _gpuPowerMedMenuItem.Header = (activeLevel == "Medium" ? "✓" : "  ") + " " + Strings.CsTray_GpuMedium;
             if (_gpuPowerMaxMenuItem != null)
-                _gpuPowerMaxMenuItem.Header = (activeLevel == "Maximum" ? "✓" : "  ") + " Maximum — TGP + Dynamic Boost";
+                _gpuPowerMaxMenuItem.Header = (activeLevel == "Maximum" ? "✓" : "  ") + " " + Strings.CsTray_GpuMaximum;
             if (_gpuPowerExtMenuItem != null)
-                _gpuPowerExtMenuItem.Header = GpuPowerExtendedHeader(activeLevel);
+                _gpuPowerExtMenuItem.Header = FormatLocalizedGpuPowerExtendedHeader(activeLevel);
         }
 
         /// <summary>Header text for the Extended tray item: ticked only when Extended is the active level.</summary>
@@ -832,7 +834,7 @@ namespace OmenCore.Utils
             UpdateGpuPowerCheckmarks(level);
             if (_gpuPowerMenuItem != null)
             {
-                _gpuPowerMenuItem.Header = $"GPU Power: {level}";
+                _gpuPowerMenuItem.Header = string.Format(Strings.CsTray_GpuPowerCurrent, LocalizedDisplayConverter.Localize(level));
             }
         }
         
@@ -884,7 +886,7 @@ namespace OmenCore.Utils
                     2 => "Medium",
                     _ => "High"
                 };
-                _keyboardBacklightMenuItem.Header = $"Keyboard Backlight: {levelName}";
+                _keyboardBacklightMenuItem.Header = string.Format(Strings.CsTray_KeyboardBacklightCurrent, LocalizedDisplayConverter.Localize(levelName));
             }
         }
 
@@ -893,11 +895,11 @@ namespace OmenCore.Utils
             try
             {
                 var rate = _displayService.GetCurrentRefreshRate(_displayService.ResolveLaptopPanelTarget());
-                return rate > 0 ? $"{rate}Hz" : "Display";
+                return rate > 0 ? $"{rate}Hz" : Strings.CsTray_Display;
             }
             catch
             {
-                return "Display";
+                return Strings.CsTray_Display;
             }
         }
 
@@ -938,7 +940,7 @@ namespace OmenCore.Utils
             
             try
             {
-                _displayMenuItem.Header = $"Display: {GetRefreshRateDisplay()}";
+                _displayMenuItem.Header = string.Format(Strings.CsTray_DisplayCurrent, GetRefreshRateDisplay());
             }
             catch (Exception ex)
             {
@@ -960,10 +962,10 @@ namespace OmenCore.Utils
             // Update the menu item
             if (_stayOnTopMenuItem != null)
             {
-                _stayOnTopMenuItem.Header = newValue ? "Stay on Top ✓" : "Stay on Top";
+                _stayOnTopMenuItem.Header = newValue ? Strings.CsTray_StayOnTopChecked : Strings.CsTray_StayOnTop;
                 _stayOnTopMenuItem.ToolTip = newValue
-                    ? "Keep OmenCore above other windows (On)"
-                    : "Keep OmenCore above other windows (Off)";
+                    ? Strings.CsTray_StayOnTopOn
+                    : Strings.CsTray_StayOnTopOff;
             }
             
             // Notify the main window to update
@@ -989,7 +991,7 @@ namespace OmenCore.Utils
 
                 if (_fanModeMenuItem != null)
                 {
-                    _fanModeMenuItem.Header = BuildFanModeHeader();
+                    _fanModeMenuItem.Header = FormatLocalizedFanHeader();
                 }
 
                 _quickPopup?.UpdateFanMode(normalizedMode);
@@ -1031,8 +1033,8 @@ namespace OmenCore.Utils
                 if (_performanceModeMenuItem != null)
                 {
                     _performanceModeMenuItem.Header = _performanceIsFirmwareDefault
-                        ? BuildPerformanceModeHeaderText("Firmware default")
-                        : BuildPerformanceModeHeaderText(_currentPerformanceMode);
+                        ? FormatLocalizedPerformanceHeader("Firmware default")
+                        : FormatLocalizedPerformanceHeader(_currentPerformanceMode);
                 }
 
                 UpdatePerformanceModeCheckmarks(_currentPerformanceMode);
@@ -1053,7 +1055,7 @@ namespace OmenCore.Utils
             {
                 if (_fanModeMenuItem != null)
                 {
-                    _fanModeMenuItem.Header = BuildFanModeHeader();
+                    _fanModeMenuItem.Header = FormatLocalizedFanHeader();
                 }
 
                 if (_quickPopup != null)
@@ -1084,7 +1086,7 @@ namespace OmenCore.Utils
             {
                 if (_monitoringHealthMenuItem != null)
                 {
-                    _monitoringHealthMenuItem.Header = BuildMonitoringHealthHeaderText(_monitoringHealth);
+                    _monitoringHealthMenuItem.Header = FormatLocalizedMonitoringHeader(_monitoringHealth);
                 }
 
                 if (_quickPopup != null)
@@ -1094,8 +1096,50 @@ namespace OmenCore.Utils
             });
         }
 
-        private string BuildFanModeHeader() =>
-            BuildFanModeHeaderText(_currentFanMode, _pendingFanModeRequest, _linkFanToPerformanceMode);
+        private string FormatLocalizedFanHeader() =>
+            FormatLocalizedFanHeader(_currentFanMode, _pendingFanModeRequest, _linkFanToPerformanceMode);
+
+        private string FormatLocalizedFanHeader(string currentMode, string? pendingRequest, bool linked)
+        {
+            if (!_useChineseUi) return BuildFanModeHeaderText(currentMode, pendingRequest, linked);
+
+            var current = string.IsNullOrWhiteSpace(currentMode) ? "Unknown" : currentMode.Trim();
+            var pending = pendingRequest?.Trim();
+            var header = string.Format(Strings.CsTray_FanModeHeader, LocalizedDisplayConverter.Localize(current), linked ? Strings.CsTray_FanLinkedSuffix : string.Empty);
+            return !string.IsNullOrEmpty(pending) && !string.Equals(pending, current, StringComparison.OrdinalIgnoreCase)
+                ? header + string.Format(Strings.CsTray_FanRequestedSuffix, LocalizedDisplayConverter.Localize(pending))
+                : header;
+        }
+
+        private string FormatLocalizedPerformanceHeader(string mode) =>
+            _useChineseUi
+                ? string.Format(Strings.CsTray_PerformanceHeader, LocalizeStatus(mode))
+                : BuildPerformanceModeHeaderText(mode);
+
+        private string FormatLocalizedMonitoringHeader(string health) =>
+            _useChineseUi
+                ? string.Format(Strings.CsTray_MonitoringHeader, LocalizeStatus(health))
+                : BuildMonitoringHealthHeaderText(health);
+
+        private string FormatLocalizedGpuPowerExtendedHeader(string activeLevel) =>
+            _useChineseUi
+                ? (activeLevel == "Extended" ? "✓ " : "   ") + Strings.CsTray_GpuExtended
+                : GpuPowerExtendedHeader(activeLevel);
+
+        private string FormatLocalizedNotificationTime(InAppNotification notification)
+        {
+            if (!_useChineseUi) return notification.TimeAgo;
+
+            var elapsed = DateTime.Now - notification.Timestamp;
+            if (elapsed.TotalMinutes < 1) return Strings.CsTray_NotificationNow;
+            if (elapsed.TotalMinutes < 60) return string.Format(Strings.CsTray_NotificationMinutes, (int)elapsed.TotalMinutes);
+            if (elapsed.TotalHours < 24) return string.Format(Strings.CsTray_NotificationHours, (int)elapsed.TotalHours);
+            if (elapsed.TotalDays < 7) return string.Format(Strings.CsTray_NotificationDays, (int)elapsed.TotalDays);
+            return notification.Timestamp.ToString(Strings.CsTray_NotificationDate);
+        }
+
+        private static string LocalizeStatus(string value) =>
+            LocalizedDisplayConverter.Localize(string.IsNullOrWhiteSpace(value) ? "Unknown" : value.Trim());
 
         private static string NormalizeFanModeForDisplay(string? mode)
         {

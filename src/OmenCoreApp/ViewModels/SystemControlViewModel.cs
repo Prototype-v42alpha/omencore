@@ -1,3 +1,4 @@
+using OmenCore.Localization;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -57,12 +58,12 @@ namespace OmenCore.ViewModels
         private GpuOcSnapshot? _gpuOcTestSnapshot;
         private int _gpuOcTestCountdownSeconds;
         private bool _gpuOcTestPending;
-        private string _gpuOcTestStatusText = "Test Apply runs tuning temporarily and reverts automatically unless you keep it.";
+        private string _gpuOcTestStatusText = Strings.CsVmCore_TuningGpuTestInitial;
         private CancellationTokenSource? _cpuUndervoltTestCancellation;
         private (double CoreMv, double CacheMv)? _cpuUndervoltTestSnapshot;
         private bool _cpuUndervoltTestPending;
         private int _cpuUndervoltTestCountdownSeconds;
-        private string _cpuUndervoltTestStatusText = "Test Apply runs the undervolt temporarily and reverts automatically unless you keep it.";
+        private string _cpuUndervoltTestStatusText = Strings.CsVmCore_TuningCpuTestInitial;
 
         public ObservableCollection<PerformanceMode> PerformanceModes { get; } = new();
 
@@ -209,7 +210,7 @@ namespace OmenCore.ViewModels
             get
             {
                 if (UndervoltStatus == null)
-                    return "n/a";
+                    return Strings.CsVmCore_DashboardNotAvailable;
 
                 if (UndervoltStatus.HasPerCoreOffsets && UndervoltStatus.CurrentPerCoreOffsetsMv != null)
                 {
@@ -217,11 +218,11 @@ namespace OmenCore.ViewModels
                     var values = UndervoltStatus.CurrentPerCoreOffsetsMv.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
                     var activeCores = values.Length;
                     var avgOffset = activeCores > 0 ? values.Average() : 0.0;
-                    return $"Per-Core: {activeCores} cores active | Avg {avgOffset:+0;-0;0} mV | {UndervoltSecondChannelLabel} {UndervoltStatus.CurrentCacheOffsetMv:+0;-0;0} mV";
+                    return Strings.Format(nameof(Strings.CsVmCore_TuningPerCoreOffset), activeCores, avgOffset, UndervoltSecondChannelLabel, UndervoltStatus.CurrentCacheOffsetMv);
                 }
                 else
                 {
-                    return $"Core {UndervoltStatus.CurrentCoreOffsetMv:+0;-0;0} mV | {UndervoltSecondChannelLabel} {UndervoltStatus.CurrentCacheOffsetMv:+0;-0;0} mV";
+                    return Strings.Format(nameof(Strings.CsVmCore_TuningCurrentCoreOffset), UndervoltStatus.CurrentCoreOffsetMv, UndervoltSecondChannelLabel, UndervoltStatus.CurrentCacheOffsetMv);
                 }
             }
         }
@@ -269,13 +270,13 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string UndervoltSectionTitle => IsAmdCpu ? "CPU Curve Optimizer (AMD)" : "CPU Undervolting";
+        public string UndervoltSectionTitle => IsAmdCpu ? Strings.CsVmCore_TuningAmdCpuTitle : Strings.CsVmCore_TuningIntelCpuTitle;
 
-        public string UndervoltActionLabel => IsAmdCpu ? "Apply Curve Optimizer" : "Apply Undervolt";
+        public string UndervoltActionLabel => IsAmdCpu ? Strings.CsVmCore_TuningApplyCurveOptimizerLabel : Strings.CsVmCore_TuningApplyUndervoltLabel;
 
         public string UndervoltGuidanceText => IsAmdCpu
-            ? "AMD uses Curve Optimizer (CO) instead of direct mV offset writes. More negative values are stronger CO undervolt."
-            : "Reduce CPU voltage offset to lower temperature and power draw. More negative values apply stronger undervolt.";
+            ? Strings.CsVmCore_TuningAmdCpuDescription
+            : Strings.CsVmCore_TuningIntelCpuDescription;
 
         public string UndervoltBackendText
         {
@@ -283,21 +284,21 @@ namespace OmenCore.ViewModels
             {
                 if (_undervoltService == null)
                 {
-                    return "Backend: unavailable";
+                    return Strings.CsVmCore_TuningBackendUnavailable;
                 }
 
                 var provider = _undervoltService.Provider;
                 if (provider is AmdUndervoltProvider amd)
                 {
-                    return $"Backend: AMD Curve Optimizer via {amd.ActiveBackend}";
+                    return Strings.Format(nameof(Strings.CsVmCore_TuningAmdCpuBackend), amd.ActiveBackend);
                 }
 
                 if (provider is IntelUndervoltProvider intel)
                 {
-                    return $"Backend: Intel voltage offset via {intel.ActiveBackend}";
+                    return Strings.Format(nameof(Strings.CsVmCore_TuningIntelCpuBackend), intel.ActiveBackend);
                 }
 
-                return $"Backend: {provider.GetType().Name}";
+                return Strings.Format(nameof(Strings.CsVmCore_TuningCpuBackend), provider.GetType().Name);
             }
         }
 
@@ -351,20 +352,12 @@ namespace OmenCore.ViewModels
                 if (cpuVendor == Hardware.CpuUndervoltProviderFactory.CpuVendor.AMD)
                 {
                     return $"AMD {cpuName} detected.\n\n" +
-                           "AMD Ryzen CPUs use Curve Optimizer (CO) instead of traditional voltage offset undervolting. " +
-                           "CO requires specific SMU (System Management Unit) commands that may not be available or working on all models.\n\n" +
-                           "Supported: Ryzen 5000+ series with PawnIO driver installed.\n" +
-                           "Alternative: Use Ryzen Master or BIOS Curve Optimizer settings.";
+                           Strings.CsVmCore_TuningAmdUndervoltHelp;
                 }
                 else
                 {
                     return $"Intel {cpuName} detected.\n\n" +
-                           "CPU voltage control is blocked by Intel's Plundervolt security mitigations (CVE-2019-11157). " +
-                           "Most BIOS updates after 2020 lock MSR 0x150 (voltage offset register).\n\n" +
-                           "Possible solutions:\n" +
-                           "• Check if your BIOS has an option to unlock overclocking/undervolt\n" +
-                           "• Some manufacturers provide BIOS updates that re-enable voltage control\n" +
-                           "• Use Intel XTU if your system supports it";
+                           Strings.CsVmCore_TuningIntelUndervoltHelp;
                 }
             }
         }
@@ -392,19 +385,19 @@ namespace OmenCore.ViewModels
         /// user-visible string for that channel goes through here so the two surfaces cannot
         /// drift apart again: the long status line said "iGPU" while these chips said "Cache".
         /// </summary>
-        public string UndervoltSecondChannelLabel => IsAmdCpu ? "iGPU" : "Cache";
+        public string UndervoltSecondChannelLabel => IsAmdCpu ? "iGPU" : Strings.CsVmCore_TuningCacheLabel;
 
         /// <summary>Header on the second offset slider. "L3 Cache" is not what AMD writes here.</summary>
-        public string UndervoltSecondChannelHeader => IsAmdCpu ? "IGPU OFFSET" : "CACHE OFFSET";
+        public string UndervoltSecondChannelHeader => IsAmdCpu ? Strings.CsVmCore_TuningIgpuOffsetHeader : Strings.CsVmCore_TuningCacheOffsetHeader;
 
-        public string UndervoltSecondChannelSubtitle => IsAmdCpu ? "Radeon graphics" : "L3 Cache";
+        public string UndervoltSecondChannelSubtitle => IsAmdCpu ? Strings.CsVmCore_TuningRadeonGraphics : Strings.CsVmCore_TuningL3Cache;
 
         public string UndervoltRequestedChipText =>
-            $"Requested: Core {RequestedCoreOffset:+0;-0;0} mV | {UndervoltSecondChannelLabel} {RequestedCacheOffset:+0;-0;0} mV";
+            Strings.Format(nameof(Strings.CsVmCore_TuningCpuRequestedChip), RequestedCoreOffset, UndervoltSecondChannelLabel, RequestedCacheOffset);
 
         public string UndervoltConfirmedChipText => UndervoltStatus == null
-            ? "Confirmed: n/a"
-            : $"Confirmed: Core {UndervoltStatus.CurrentCoreOffsetMv:+0;-0;0} mV | {UndervoltSecondChannelLabel} {UndervoltStatus.CurrentCacheOffsetMv:+0;-0;0} mV";
+            ? Strings.CsVmCore_TuningConfirmedUnavailable
+            : Strings.Format(nameof(Strings.CsVmCore_TuningCpuConfirmedChip), UndervoltStatus.CurrentCoreOffsetMv, UndervoltSecondChannelLabel, UndervoltStatus.CurrentCacheOffsetMv);
 
         // Set once an apply, test-apply or startup reapply has actually been attempted. A slider that
         // merely sits at a different value than the hardware is a draft, not a failed apply: GitHub
@@ -478,43 +471,26 @@ namespace OmenCore.ViewModels
         // External controller detection properties
         public bool HasExternalUndervoltController => UndervoltStatus?.HasExternalController ?? false;
         
-        public string ExternalControllerName => UndervoltStatus?.ExternalController ?? "Unknown";
+        public string ExternalControllerName => UndervoltStatus?.ExternalController ?? Strings.CsVmCore_Unknown;
         
         public string ExternalControllerWarning => UndervoltStatus?.ExternalController switch
         {
-            "Intel XTU" => "Intel Extreme Tuning Utility (XTU) is controlling CPU voltage settings. XTU blocks MSR (Model Specific Register) access for other applications, preventing OmenCore from applying undervolts.",
-            "ThrottleStop" => "ThrottleStop is running and managing CPU voltage. It may conflict with OmenCore's undervolt settings.",
-            "Intel DTT" => "Intel Dynamic Tuning Technology service is active and may be controlling voltage settings.",
-            "OMEN Gaming Hub" => "OMEN Gaming Hub is managing CPU settings. While OGH is installed, some voltage controls may be handled by HP's software.",
-            "HP OmenCap (DriverStore)" => "OmenCap.exe is running from Windows DriverStore. This HP component persists after OMEN Gaming Hub uninstall and blocks MSR access for undervolting.",
-            _ => $"{UndervoltStatus?.ExternalController ?? "An external program"} is controlling CPU voltage settings and may conflict with OmenCore."
+            "Intel XTU" => Strings.CsVmCore_TuningXtuConflictHelp,
+            "ThrottleStop" => Strings.CsVmCore_TuningThrottleStopConflictHelp,
+            "Intel DTT" => Strings.CsVmCore_TuningDttConflictHelp,
+            "OMEN Gaming Hub" => Strings.CsVmCore_TuningOghConflictHelp,
+            "HP OmenCap (DriverStore)" => Strings.CsVmCore_TuningOmenCapConflictHelp,
+            _ => Strings.Format(nameof(Strings.CsVmCore_TuningExternalControllerHelp), UndervoltStatus?.ExternalController ?? "An external program")
         };
         
         public string ExternalControllerHowToFix => UndervoltStatus?.ExternalController switch
         {
-            "Intel XTU" => "1. Open Services (Win+R → services.msc)\n" +
-                           "2. Find 'Intel(R) Extreme Tuning Utility' service\n" +
-                           "3. Right-click → Stop, then set Startup type to 'Disabled'\n" +
-                           "4. Optionally uninstall XTU from Control Panel\n" +
-                           "5. Restart OmenCore",
-            "ThrottleStop" => "1. Close ThrottleStop from the system tray\n" +
-                              "2. Disable ThrottleStop's auto-start (uncheck 'Start Minimized')\n" +
-                              "3. Restart OmenCore to take over voltage control",
-            "Intel DTT" => "1. Open Services (Win+R → services.msc)\n" +
-                           "2. Find 'Intel(R) Dynamic Tuning Service'\n" +
-                           "3. Stop and disable the service\n" +
-                           "4. Note: This may affect Intel thermal management",
-            "OMEN Gaming Hub" => "1. Use OmenCore's 'Clean OMEN Gaming Hub' feature in Settings\n" +
-                                 "2. Or uninstall OGH from Control Panel → Programs\n" +
-                                 "3. Restart your computer after removal",
-            "HP OmenCap (DriverStore)" => "OmenCap persists in Windows DriverStore after OGH uninstall:\n" +
-                                          "1. Open Admin Command Prompt\n" +
-                                          "2. Run: pnputil /enum-drivers | findstr /i omen\n" +
-                                          "3. Note the oem##.inf for hpomencustomcapcomp\n" +
-                                          "4. Run: pnputil /delete-driver oem##.inf /force\n" +
-                                          "5. Reboot your computer\n" +
-                                          "6. This fully removes HP's hardware access component",
-            _ => "Close or disable the external application, then restart OmenCore."
+            "Intel XTU" => Strings.CsVmCore_TuningXtuConflictSteps,
+            "ThrottleStop" => Strings.CsVmCore_TuningThrottleStopConflictSteps,
+            "Intel DTT" => Strings.CsVmCore_TuningDttConflictSteps,
+            "OMEN Gaming Hub" => Strings.CsVmCore_TuningOghConflictSteps,
+            "HP OmenCap (DriverStore)" => Strings.CsVmCore_TuningOmenCapConflictSteps,
+            _ => Strings.CsVmCore_TuningExternalControllerSteps
         };
 
         // CPU Vendor Properties (for UI display)
@@ -605,7 +581,7 @@ namespace OmenCore.ViewModels
 
         private AmdPowerLimitReadback? _amdLimitReadback;
         private string _amdLimitReadbackUnavailableReason =
-            "Not read yet - press Refresh to ask the SMU what it is running.";
+            Strings.CsVmCore_TuningSmuReadPending;
 
         /// <summary>
         /// True once the SMU's own power table has been read. Everything else on this row is
@@ -634,7 +610,7 @@ namespace OmenCore.ViewModels
 
         public string AmdLimitReadbackSourceText =>
             _amdLimitReadback is AmdPowerLimitReadback r
-                ? $"Read from the SMU power table (version 0x{r.TableVersion:X})."
+                ? Strings.Format(nameof(Strings.CsVmCore_TuningSmuReadSuccess), r.TableVersion)
                 : string.Empty;
 
         /// <summary>
@@ -647,9 +623,7 @@ namespace OmenCore.ViewModels
 
         public string AmdLimitReadbackMismatchText =>
             _amdLimitReadback is AmdPowerLimitReadback r && AmdLimitReadbackDiffersFromRequest
-                ? $"The slider asks for {AmdStapmLimitWatts} W but the SMU is running " +
-                  $"{r.StapmWatts:F1} W. Press Apply, or check that another tool is not " +
-                  "re-asserting a limit."
+                ? Strings.Format(nameof(Strings.CsVmCore_TuningSmuReadMismatch), AmdStapmLimitWatts, r.StapmWatts)
                 : string.Empty;
 
         /// <summary>
@@ -662,14 +636,13 @@ namespace OmenCore.ViewModels
                 if (_undervoltService?.Provider is not AmdUndervoltProvider amdProvider)
                 {
                     _amdLimitReadback = null;
-                    _amdLimitReadbackUnavailableReason = "No AMD SMU provider on this system.";
+                    _amdLimitReadbackUnavailableReason = Strings.CsVmCore_TuningSmuProviderMissing;
                 }
                 else if (string.Equals(amdProvider.ActiveBackend, "None", StringComparison.OrdinalIgnoreCase))
                 {
                     _amdLimitReadback = null;
                     _amdLimitReadbackUnavailableReason =
-                        "The SMU backend is unavailable, so the limits cannot be read. Install " +
-                        "PawnIO and run OmenCore as administrator.";
+                        Strings.CsVmCore_TuningSmuBackendMissing;
                 }
                 else
                 {
@@ -681,17 +654,14 @@ namespace OmenCore.ViewModels
                         // an unmapped table version is what sent someone chasing a driver problem
                         // that was really just a silicon we have not measured.
                         _amdLimitReadbackUnavailableReason =
-                            "This CPU's SMU power table layout has not been identified, so a " +
-                            "reading would come from an unknown slot. OmenCore reports nothing " +
-                            "rather than a plausible wrong number. tools/SmuProbe --pmtable adds " +
-                            "a new table version.";
+                            Strings.CsVmCore_TuningSmuTableUnknown;
                     }
                 }
             }
             catch (Exception ex)
             {
                 _amdLimitReadback = null;
-                _amdLimitReadbackUnavailableReason = $"The SMU read failed: {ex.Message}";
+                _amdLimitReadbackUnavailableReason = Strings.Format(nameof(Strings.CsVmCore_TuningSmuReadError), ex.Message);
                 _logging.Warn($"AMD power limit readback failed: {ex.Message}");
             }
 
@@ -736,10 +706,10 @@ namespace OmenCore.ViewModels
 
         public string PerformanceModeDescription => SelectedPerformanceMode?.Description ?? SelectedPerformanceMode?.Name switch
         {
-            "Balanced" => "Normal mode - balanced performance",
-            "Performance" => "High performance - maximum GPU wattage",
-            "Eco" => "Power saving mode - reduced wattage",
-            _ => "Select a performance mode"
+            "Balanced" => Strings.CsVmCore_TuningGpuModeBalanced,
+            "Performance" => Strings.CsVmCore_TuningGpuModePerformance,
+            "Eco" => Strings.CsVmCore_TuningGpuModeEco,
+            _ => Strings.CsVmCore_TuningSelectPerformanceMode
         };
 
         public bool IsFanPerformanceLinked => _configService.Config.LinkFanToPerformanceMode;
@@ -763,7 +733,7 @@ namespace OmenCore.ViewModels
         /// <summary>
         /// Human-readable description of what controls are available for performance modes.
         /// </summary>
-        public string PerformanceModeCapabilities => _performanceModeService?.ControlCapabilityDescription ?? "Windows Power Plan";
+        public string PerformanceModeCapabilities => _performanceModeService?.ControlCapabilityDescription ?? Strings.CsVmCore_TuningWindowsPowerPlan;
 
         /// <summary>Whether the model database (rather than runtime probing) says this board lacks a feature.</summary>
         public bool CapabilityDeniedByModelDatabase => CapabilityReasons.Any(r =>
@@ -1039,18 +1009,18 @@ namespace OmenCore.ViewModels
 
         public string GpuPowerBoostVisualLabel => GpuPowerBoostVisualState switch
         {
-            "blocked" => "Blocked",
-            "degraded" => "Degraded",
-            _ => "Confirmed"
+            "blocked" => Strings.CsVmCore_Blocked,
+            "degraded" => Strings.CsVmCore_Degraded,
+            _ => Strings.CsVmCore_Confirmed
         };
         
         public string GpuPowerBoostDescription => GpuPowerBoostLevel switch
         {
-            "Minimum" => "Base TGP only - Lower power, quieter operation, better battery life",
-            "Medium" => "Custom TGP enabled - Balanced performance and thermals",
-            "Maximum" => "Custom TGP + Dynamic Boost (PPAB) - Maximum GPU wattage (+15W boost)",
-            "Extended" => "Extended Boost (PPAB+) - Try if Maximum doesn't reach your GPU's rated TGP (RTX 50-series and up)",
-            _ => "Select GPU power level"
+            "Minimum" => Strings.CsVmCore_TuningTgpMinimumDescription,
+            "Medium" => Strings.CsVmCore_TuningTgpMediumDescription,
+            "Maximum" => Strings.CsVmCore_TuningTgpMaximumDescription,
+            "Extended" => Strings.CsVmCore_TuningTgpExtendedDescription,
+            _ => Strings.CsVmCore_TuningSelectGpuPower
         };
 
         // "EXTRA POWER" badge on the GPU Power Boost card - was previously a hardcoded "+15W",
@@ -1072,10 +1042,10 @@ namespace OmenCore.ViewModels
             get
             {
                 if (!GpuPowerBoostAvailable)
-                    return "GPU Power Boost not available on this system";
+                    return Strings.CsVmCore_TuningGpuBoostUnavailable;
 
                 var nvapiNote = GpuPowerLimitAvailable ?
-                    " (NVAPI power limits available for fine-tuning)" : "";
+                    Strings.CsVmCore_TuningNvapiFineTuning : "";
 
                 return $"{GpuPowerBoostDescription}{nvapiNote}";
             }
@@ -1197,8 +1167,8 @@ namespace OmenCore.ViewModels
         }
 
         public string GpuOcTestActionText => IsGpuOcTestPending
-            ? $"Test active: auto-revert in {GpuOcTestCountdownSeconds}s unless you press Keep"
-            : "Test Apply runs the selected tuning for 30 seconds, then restores the previous GPU state unless you keep it.";
+            ? Strings.Format(nameof(Strings.CsVmCore_TuningGpuTestCountdown), GpuOcTestCountdownSeconds)
+            : Strings.CsVmCore_TuningGpuTestHelp;
 
         public bool IsCpuUndervoltTestPending
         {
@@ -1246,21 +1216,21 @@ namespace OmenCore.ViewModels
         }
 
         public string CpuUndervoltTestActionText => IsCpuUndervoltTestPending
-            ? $"Test active: auto-revert in {CpuUndervoltTestCountdownSeconds}s unless you press Keep"
-            : "Test Apply runs the undervolt for 30 seconds, then restores the previous CPU voltage unless you keep it.";
+            ? Strings.Format(nameof(Strings.CsVmCore_TuningCpuTestCountdown), CpuUndervoltTestCountdownSeconds)
+            : Strings.CsVmCore_TuningCpuTestHelp;
 
         // ---- Tuning conflict report ----
         private TuningConflictReport? _lastTuningConflictReport;
         private bool _startupRecoveryNoticeVisible;
         private string _startupRecoveryNoticeText = string.Empty;
-        private string _tuningRollbackStatusText = "Safe rollback has not been run this session.";
+        private string _tuningRollbackStatusText = Strings.CsVmCore_TuningRollbackPending;
 
         public string TuningConflictBannerText => _lastTuningConflictReport?.BannerText ?? string.Empty;
         public bool TuningConflictBannerVisible => _lastTuningConflictReport?.HasConflicts == true;
         public bool TuningConflictHighRisk => _lastTuningConflictReport?.HasHighRiskConflict == true;
 
         public string TuningDiagnosticsCompactSummary =>
-            $"CPU undervolt: {UndervoltStateLabel}  ·  GPU overclock: {GpuOcStateLabel}  ·  Conflicts: {(TuningConflictBannerVisible ? "detected" : "none")}";
+            Strings.Format(nameof(Strings.CsVmCore_TuningDiagnosticsSummary), UndervoltStateLabel, GpuOcStateLabel, (TuningConflictBannerVisible ? "detected" : "none"));
 
         public string TuningDiagnosticsCompactDetail
         {
@@ -1268,8 +1238,8 @@ namespace OmenCore.ViewModels
             {
                 // The rollback status has its own line under this one on the Tuning page; repeating it here printed
                 // "Safe rollback has not been run this session" twice.
-                var startupRecovery = StartupRecoveryNoticeVisible ? "Startup recovery applied" : "No startup recovery this session";
-                var gpuBackend = GpuNvapiAvailable ? "NVIDIA API ready" : "NVIDIA API not available";
+                var startupRecovery = StartupRecoveryNoticeVisible ? Strings.CsVmCore_TuningStartupRecoveryApplied : Strings.CsVmCore_TuningStartupRecoveryNone;
+                var gpuBackend = GpuNvapiAvailable ? Strings.CsVmCore_TuningNvidiaApiReady : Strings.CsVmCore_TuningNvidiaApiUnavailable;
                 return $"{startupRecovery}  ·  {gpuBackend}";
             }
         }
@@ -1424,17 +1394,17 @@ namespace OmenCore.ViewModels
         public bool GpuOcNotAvailable => GpuNvapiAvailable && !GpuOcAvailable && GpuPowerLimitAvailable;
         public bool GpuPowerLimitUnavailable => GpuNvapiAvailable && !GpuPowerLimitAvailable;
         public bool GpuPowerLimitControlEnabled => GpuNvapiAvailable && GpuPowerLimitAvailable && !IsGpuOcTestPending;
-        public string GpuPowerLimitUnavailableText => "Power limit is locked by this NVIDIA driver or HP firmware path. Core and memory offsets can still be applied when available, but TGP changes must come from firmware/BIOS/OEM controls.";
+        public string GpuPowerLimitUnavailableText => Strings.CsVmCore_TuningGpuPowerLimitLocked;
         public bool GpuExtendedOffsetsAvailable => GpuCoreOffsetMax > 200 || GpuMemoryOffsetMax > 500 || (GpuPowerLimitAvailable && GpuPowerLimitMax > 115);
         public string GpuOcCapabilityBadgeText => GpuPowerLimitUnavailable
-            ? GpuOcAvailable ? "Power Locked" : "Locked"
-            : GpuOcNotAvailable ? "Power Limit Only" : GpuExtendedOffsetsAvailable ? "Extended Range" : "Detected Range";
+            ? GpuOcAvailable ? Strings.CsVmCore_TuningPowerLockedBadge : Strings.CsVmCore_TuningLockedBadge
+            : GpuOcNotAvailable ? Strings.CsVmCore_TuningPowerLimitOnlyBadge : GpuExtendedOffsetsAvailable ? Strings.CsVmCore_TuningExtendedRangeBadge : Strings.CsVmCore_TuningDetectedRangeBadge;
         public string GpuOcCapabilityDescription => GpuPowerLimitUnavailable
             ? GpuOcAvailable
-                ? "NVAPI clock offsets are available, but power limit writes are locked by the current driver or firmware path."
-                : "NVAPI detected the GPU, but both clock offsets and power limit writes are locked by the current driver or firmware path."
+                ? Strings.CsVmCore_TuningPowerWritesLocked
+                : Strings.CsVmCore_TuningPowerAndClockWritesLocked
             : GpuOcNotAvailable
-                ? "This GPU/driver exposes NVAPI power tuning, but clock and voltage offsets remain locked."
+                ? Strings.CsVmCore_TuningClockAndVoltageWritesLocked
                 : GpuExtendedOffsetsAvailable
                 ? "NVAPI reported a wider-than-default range for this GPU. Values near the top end should be treated as experimental."
                 : "This GPU is using the standard laptop-safe NVAPI range. Stability still varies by silicon and BIOS.";
@@ -1567,7 +1537,7 @@ namespace OmenCore.ViewModels
         }
 
         public string GpuOcRequestedChipText =>
-            $"Requested: Core {GpuCoreClockOffset:+0;-0;0} MHz | Memory {GpuMemoryClockOffset:+0;-0;0} MHz | Power {GpuPowerLimitPercent}% | Voltage {GpuVoltageOffsetMv:+0;-0;0} mV";
+            Strings.Format(nameof(Strings.CsVmCore_TuningGpuRequestedChip), GpuCoreClockOffset, GpuMemoryClockOffset, GpuPowerLimitPercent, GpuVoltageOffsetMv);
 
         public string GpuOcConfirmedChipText
         {
@@ -1575,10 +1545,10 @@ namespace OmenCore.ViewModels
             {
                 if (_nvapiService == null || !GpuNvapiAvailable)
                 {
-                    return "Confirmed: n/a";
+                    return Strings.CsVmCore_TuningConfirmedUnavailable;
                 }
 
-                return $"Confirmed: Core {_nvapiService.CoreClockOffsetMHz:+0;-0;0} MHz | Memory {_nvapiService.MemoryClockOffsetMHz:+0;-0;0} MHz | Power {_nvapiService.PowerLimitPercent}% | Voltage {_nvapiService.VoltageOffsetMv:+0;-0;0} mV";
+                return Strings.Format(nameof(Strings.CsVmCore_TuningGpuConfirmedChip), _nvapiService.CoreClockOffsetMHz, _nvapiService.MemoryClockOffsetMHz, _nvapiService.PowerLimitPercent, _nvapiService.VoltageOffsetMv);
             }
         }
 
@@ -2164,8 +2134,8 @@ namespace OmenCore.ViewModels
             if (conflictReport.HasHighRiskConflict)
             {
                 var proceed = System.Windows.MessageBox.Show(
-                    $"A conflicting tool is running:\n\n{string.Join("\n", conflictReport.Conflicts.Select(c => $"• {c.Title}: {c.Suggestion}"))}\n\nApplying GPU overclocking while this tool is active may cause instability or a driver crash.\n\nDo you want to continue anyway?",
-                    "Tuning Conflict Detected",
+                    Strings.Format(nameof(Strings.CsVmCore_TuningGpuConflictPrompt), string.Join("\n", conflictReport.Conflicts.Select(c => $"• {c.Title}: {c.Suggestion}"))),
+                    Strings.CsVmCore_TuningConflictTitle,
                     System.Windows.MessageBoxButton.YesNo,
                     System.Windows.MessageBoxImage.Warning);
                 if (proceed != System.Windows.MessageBoxResult.Yes)
@@ -2173,8 +2143,8 @@ namespace OmenCore.ViewModels
             }
 
             var confirmation = System.Windows.MessageBox.Show(
-                "Test Apply will apply the current GPU tuning for 30 seconds and then automatically restore the previous GPU state unless you press Keep. Continue?",
-                "Test GPU Tuning",
+                Strings.CsVmCore_TuningGpuTestPrompt,
+                Strings.CsVmCore_TuningGpuTestTitle,
                 System.Windows.MessageBoxButton.YesNo,
                 System.Windows.MessageBoxImage.Warning);
 
@@ -2192,7 +2162,7 @@ namespace OmenCore.ViewModels
             {
                 SetGpuOcTestPendingFlag(false);
                 _gpuOcTestSnapshot = null;
-                GpuOcTestStatusText = "Test Apply did not start because one or more GPU settings failed to apply.";
+                GpuOcTestStatusText = Strings.CsVmCore_TuningGpuTestDidNotStart;
                 return;
             }
 
@@ -2202,7 +2172,7 @@ namespace OmenCore.ViewModels
 
             IsGpuOcTestPending = true;
             GpuOcTestCountdownSeconds = 30;
-            GpuOcTestStatusText = "Test tuning is live. Run a quick benchmark or game, then press Keep if stable.";
+            GpuOcTestStatusText = Strings.CsVmCore_TuningGpuTestLive;
             _logging.Info("GPU OC test apply started for 30 seconds");
 
             try
@@ -2242,7 +2212,7 @@ namespace OmenCore.ViewModels
                 : GpuPowerLimitAvailable
                     ? $"✓ Test confirmed: Power {GpuPowerLimitText}"
                     : "✓ Test confirmed: supported GPU tuning kept";
-            GpuOcTestStatusText = "Test tuning was kept and saved for startup reapply.";
+            GpuOcTestStatusText = Strings.CsVmCore_TuningGpuTestKept;
             _logging.Info("GPU OC test apply confirmed by user");
         }
 
@@ -2297,7 +2267,7 @@ namespace OmenCore.ViewModels
 
             if (snapshot == null)
             {
-                GpuOcTestStatusText = "No test snapshot was available to restore.";
+                GpuOcTestStatusText = Strings.CsVmCore_TuningTestSnapshotMissing;
                 return;
             }
 
@@ -2329,8 +2299,8 @@ namespace OmenCore.ViewModels
             if (conflictReport.HasHighRiskConflict)
             {
                 var proceed = System.Windows.MessageBox.Show(
-                    $"A conflicting tool is running:\n\n{string.Join("\n", conflictReport.Conflicts.Select(c => $"• {c.Title}: {c.Suggestion}"))}\n\nApplying a CPU undervolt while this tool is active may cause instability or a crash.\n\nDo you want to continue anyway?",
-                    "Tuning Conflict Detected",
+                    Strings.Format(nameof(Strings.CsVmCore_TuningCpuConflictPrompt), string.Join("\n", conflictReport.Conflicts.Select(c => $"• {c.Title}: {c.Suggestion}"))),
+                    Strings.CsVmCore_TuningConflictTitle,
                     System.Windows.MessageBoxButton.YesNo,
                     System.Windows.MessageBoxImage.Warning);
                 if (proceed != System.Windows.MessageBoxResult.Yes)
@@ -2338,8 +2308,8 @@ namespace OmenCore.ViewModels
             }
 
             var confirmation = System.Windows.MessageBox.Show(
-                "Test Apply will apply the current CPU undervolt for 30 seconds and then automatically restore the previous CPU voltage unless you press Keep. Continue?",
-                "Test CPU Undervolt",
+                Strings.CsVmCore_TuningCpuTestPrompt,
+                Strings.CsVmCore_TuningCpuTestTitle,
                 System.Windows.MessageBoxButton.YesNo,
                 System.Windows.MessageBoxImage.Warning);
 
@@ -2355,7 +2325,7 @@ namespace OmenCore.ViewModels
             // Apply requested values (hardware-only, no config save)
             try
             {
-                UndervoltLastActionText = "Applying test CPU undervolt...";
+                UndervoltLastActionText = Strings.CsVmCore_TuningCpuTestApplying;
                 UndervoltLastActionColor = System.Windows.Media.Brushes.SkyBlue;
 
                 var testOffset = new UndervoltOffset
@@ -2374,8 +2344,8 @@ namespace OmenCore.ViewModels
                 _logging.Error("CPU undervolt test apply failed", ex);
                 SetUndervoltTestPendingFlag(false);
                 _cpuUndervoltTestSnapshot = null;
-                CpuUndervoltTestStatusText = $"Test Apply did not start: {ex.Message}";
-                UndervoltLastActionText = $"Test failed: {ex.Message}";
+                CpuUndervoltTestStatusText = Strings.Format(nameof(Strings.CsVmCore_TuningTestStartFailed), ex.Message);
+                UndervoltLastActionText = Strings.Format(nameof(Strings.CsVmCore_TuningTestFailed), ex.Message);
                 UndervoltLastActionColor = System.Windows.Media.Brushes.OrangeRed;
                 return;
             }
@@ -2386,7 +2356,7 @@ namespace OmenCore.ViewModels
 
             IsCpuUndervoltTestPending = true;
             CpuUndervoltTestCountdownSeconds = 30;
-            CpuUndervoltTestStatusText = "Test undervolt is live. Run a stress test or game, then press Keep if stable.";
+            CpuUndervoltTestStatusText = Strings.CsVmCore_TuningCpuTestLive;
             UndervoltLastActionText = IsAmdCpu
                 ? $"Test CO applied: Core {RequestedCoreOffset:+0;-0;0} mV eq."
                 : $"Test undervolt applied: Core {RequestedCoreOffset:+0;-0;0} mV, Cache {RequestedCacheOffset:+0;-0;0} mV";
@@ -2447,7 +2417,7 @@ namespace OmenCore.ViewModels
             config.Undervolt.LastStartupHadUnconfirmedState = false;
             _configService.Save(config);
 
-            CpuUndervoltTestStatusText = "Test undervolt was kept and saved for startup reapply.";
+            CpuUndervoltTestStatusText = Strings.CsVmCore_TuningCpuTestKept;
             UndervoltLastActionText = IsAmdCpu
                 ? $"✓ Test confirmed: Core {RequestedCoreOffset:+0;-0;0} mV eq. (startup reapply enabled)"
                 : $"✓ Test confirmed: Core {RequestedCoreOffset:+0;-0;0} mV, Cache {RequestedCacheOffset:+0;-0;0} mV (startup reapply enabled)";
@@ -2468,7 +2438,7 @@ namespace OmenCore.ViewModels
 
             if (snapshot == null)
             {
-                CpuUndervoltTestStatusText = "No test snapshot was available to restore.";
+                CpuUndervoltTestStatusText = Strings.CsVmCore_TuningTestSnapshotMissing;
                 return;
             }
 
@@ -2590,7 +2560,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        private string _cpuPowerLimitsStatus = "Detecting...";
+        private string _cpuPowerLimitsStatus = Strings.CsVmCore_Detecting;
         public string CpuPowerLimitsStatus
         {
             get => _cpuPowerLimitsStatus;
@@ -2633,7 +2603,7 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string CurrentPl1Text => $"Current: {CurrentPl1Watts:F0}W";
+        public string CurrentPl1Text => Strings.Format(nameof(Strings.CsVmCore_TuningPowerLimitCurrent), CurrentPl1Watts);
 
         private double _currentPl2Watts;
         public double CurrentPl2Watts
@@ -2650,10 +2620,10 @@ namespace OmenCore.ViewModels
             }
         }
 
-        public string CurrentPl2Text => $"Current: {CurrentPl2Watts:F0}W";
+        public string CurrentPl2Text => Strings.Format(nameof(Strings.CsVmCore_TuningPowerLimitCurrent), CurrentPl2Watts);
 
-        public string CpuPl1Description => "Sustained power limit (PL1) - Long-term sustained TDP";
-        public string CpuPl2Description => "Burst power limit (PL2) - Short-term turbo boost power";
+        public string CpuPl1Description => Strings.CsVmCore_TuningPl1Description;
+        public string CpuPl2Description => Strings.CsVmCore_TuningPl2Description;
 
         // CPU PL limits (vary by CPU model)
         public int CpuPl1Min { get; private set; } = 15;
@@ -3232,8 +3202,8 @@ namespace OmenCore.ViewModels
             var applied = new List<string>();
             var skipped = new List<string>();
 
-            TuningRollbackStatusText = "Applying safe rollback...";
-            UndervoltLastActionText = "Safe rollback is clearing persisted tuning state...";
+            TuningRollbackStatusText = Strings.CsVmCore_TuningRollbackApplying;
+            UndervoltLastActionText = Strings.CsVmCore_TuningRollbackClearing;
             UndervoltLastActionColor = System.Windows.Media.Brushes.SkyBlue;
 
             try
@@ -3327,7 +3297,7 @@ namespace OmenCore.ViewModels
                 else
                 {
                     skipped.Add("CPU undervolt backend unavailable");
-                    UndervoltLastActionText = "Safe rollback cleared saved undervolt startup state; live CPU undervolt backend unavailable.";
+                    UndervoltLastActionText = Strings.CsVmCore_TuningRollbackNoCpuBackend;
                     UndervoltLastActionColor = System.Windows.Media.Brushes.Gold;
                 }
 
@@ -3354,10 +3324,10 @@ namespace OmenCore.ViewModels
                 }
 
                 StartupRecoveryNoticeVisible = true;
-                StartupRecoveryNoticeText = "Safe tuning rollback applied. Startup tuning state has been normalized to Balanced/Auto defaults; unavailable live hardware backends were skipped.";
+                StartupRecoveryNoticeText = Strings.CsVmCore_TuningRollbackDone;
 
-                var skippedText = skipped.Count > 0 ? $" Skipped: {string.Join("; ", skipped)}." : string.Empty;
-                TuningRollbackStatusText = $"Applied: {string.Join("; ", applied)}.{skippedText}";
+                var skippedText = skipped.Count > 0 ? Strings.Format(nameof(Strings.CsVmCore_TuningRollbackSkipped), string.Join("; ", skipped)) : string.Empty;
+                TuningRollbackStatusText = Strings.Format(nameof(Strings.CsVmCore_TuningRollbackApplied), string.Join("; ", applied), skippedText);
                 _logging.Info($"Safe tuning rollback completed. Applied=[{string.Join("; ", applied)}], Skipped=[{string.Join("; ", skipped)}]");
 
                 OnPropertyChanged(nameof(CurrentPerformanceModeName));
@@ -3370,8 +3340,8 @@ namespace OmenCore.ViewModels
             }
             catch (Exception ex)
             {
-                TuningRollbackStatusText = $"Safe rollback failed: {ex.Message}";
-                UndervoltLastActionText = $"Safe rollback failed: {ex.Message}";
+                TuningRollbackStatusText = Strings.Format(nameof(Strings.CsVmCore_TuningRollbackError), ex.Message);
+                UndervoltLastActionText = Strings.Format(nameof(Strings.CsVmCore_TuningRollbackError), ex.Message);
                 UndervoltLastActionColor = System.Windows.Media.Brushes.OrangeRed;
                 _logging.Error($"Safe tuning rollback failed: {ex.Message}", ex);
             }
@@ -3401,10 +3371,8 @@ namespace OmenCore.ViewModels
             {
                 _logging.Warn("Cannot apply TCC offset: MSR access not available (install PawnIO)");
                 System.Windows.MessageBox.Show(
-                    "TCC offset cannot be applied - MSR access not available.\n\n" +
-                    "This requires PawnIO driver access (pawnio.eu).\n\n" +
-                    "Without MSR access, CPU temperature limits cannot be modified.",
-                    "TCC Offset Unavailable",
+                    Strings.CsVmCore_TuningTccUnavailablePrompt,
+                    Strings.CsVmCore_TuningTccUnavailableTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning);
                 return;
@@ -3443,16 +3411,8 @@ namespace OmenCore.ViewModels
                     _logging.Warn($"× TCC offset write failed - value unchanged at {offsetBefore}°C. " +
                                   "This may indicate HVCI/Secure Boot is blocking MSR writes.");
                     System.Windows.MessageBox.Show(
-                        $"TCC offset could not be changed - the value remained at {offsetBefore}°C.\n\n" +
-                        "This usually means:\n" +
-                        "• Hyper-V/HVCI (Core Isolation) is blocking MSR writes\n" +
-                        "• Secure Boot is preventing kernel-mode access\n\n" +
-                        "To fix:\n" +
-                        "1. Open Windows Security → Device Security → Core Isolation\n" +
-                        "2. Disable 'Memory Integrity'\n" +
-                        "3. Restart your computer\n\n" +
-                        "Or use Intel XTU which has a signed driver.",
-                        "TCC Offset Write Failed",
+                        Strings.Format(nameof(Strings.CsVmCore_TuningTccWriteFailedPrompt), offsetBefore),
+                        Strings.CsVmCore_TuningTccWriteFailedTitle,
                         System.Windows.MessageBoxButton.OK,
                         System.Windows.MessageBoxImage.Warning);
                 }
@@ -3468,9 +3428,8 @@ namespace OmenCore.ViewModels
             {
                 _logging.Error($"Failed to apply TCC offset: {ex.Message}", ex);
                 System.Windows.MessageBox.Show(
-                    $"Failed to apply TCC offset: {ex.Message}\n\n" +
-                    "Ensure you have MSR access via PawnIO.",
-                    "TCC Offset Error",
+                    Strings.Format(nameof(Strings.CsVmCore_TuningTccErrorPrompt), ex.Message),
+                    Strings.CsVmCore_TuningTccErrorTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Error);
             }
@@ -3573,7 +3532,7 @@ namespace OmenCore.ViewModels
                 else
                 {
                     CpuPowerLimitsAvailable = true;
-                    CpuPowerLimitsStatus = $"✓ Available (PL1: {pl1:F0}W, PL2: {pl2:F0}W)";
+                    CpuPowerLimitsStatus = Strings.Format(nameof(Strings.CsVmCore_TuningCpuPowerAvailable), pl1, pl2);
                     _logging.Info($"CPU power limits initialized: PL1={pl1:F0}W, PL2={pl2:F0}W, Locked={isLocked}");
                 }
 
@@ -3584,7 +3543,7 @@ namespace OmenCore.ViewModels
             catch (Exception ex)
             {
                 CpuPowerLimitsAvailable = false;
-                CpuPowerLimitsStatus = $"Error: {ex.Message}";
+                CpuPowerLimitsStatus = Strings.Format(nameof(Strings.CsVmCore_ErrorDetail), ex.Message);
                 CpuPowerLimitsLocked = true;
                 _logging.Warn($"Failed to initialize CPU power limits: {ex.Message}");
             }
@@ -3604,9 +3563,8 @@ namespace OmenCore.ViewModels
             {
                 _logging.Warn("Cannot apply CPU power limits: MSR access not available");
                 System.Windows.MessageBox.Show(
-                    "CPU power limits cannot be applied - MSR access not available.\n\n" +
-                    "Install PawnIO driver from pawnio.eu to enable power limit control.",
-                    "Power Limits Unavailable",
+                    Strings.CsVmCore_TuningCpuPowerUnavailablePrompt,
+                    Strings.CsVmCore_TuningCpuPowerUnavailableTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning);
                 return;
@@ -3616,11 +3574,8 @@ namespace OmenCore.ViewModels
             {
                 _logging.Warn("Cannot apply CPU power limits: locked by BIOS");
                 System.Windows.MessageBox.Show(
-                    "CPU power limits are locked by BIOS and cannot be modified.\n\n" +
-                    "This lock is set during boot and persists until the next restart.\n" +
-                    "Some laptops may require specific BIOS settings or Unleashed Mode to unlock.\n\n" +
-                    "If you are on OMEN 16-am0xxx (8D2F) Intel Core Ultra, direct PL1/PL2 sliders may stay locked while OMEN/OGH performance mode policy still works.",
-                    "Power Limits Locked",
+                    Strings.CsVmCore_TuningCpuPowerLockedPrompt,
+                    Strings.CsVmCore_TuningCpuPowerLockedTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning);
                 return;
@@ -3644,7 +3599,7 @@ namespace OmenCore.ViewModels
                     CurrentPl2Watts = newPl2;
                     
                     _logging.Info($"✓ CPU power limits applied: PL1={newPl1:F0}W, PL2={newPl2:F0}W");
-                    CpuPowerLimitsStatus = $"✓ Applied (PL1: {newPl1:F0}W, PL2: {newPl2:F0}W)";
+                    CpuPowerLimitsStatus = Strings.Format(nameof(Strings.CsVmCore_TuningCpuPowerApplied), newPl1, newPl2);
 
                     // Save to config
                     SaveCpuPowerLimitsToConfig(pl1, pl2);
@@ -3653,9 +3608,8 @@ namespace OmenCore.ViewModels
                 {
                     _logging.Warn("CPU power limits write returned false - may be locked");
                     System.Windows.MessageBox.Show(
-                        "Failed to apply CPU power limits.\n\n" +
-                        "The BIOS may have locked the MSR registers during boot.",
-                        "Power Limits Failed",
+                        Strings.CsVmCore_TuningCpuPowerFailedPrompt,
+                        Strings.CsVmCore_TuningCpuPowerFailedTitle,
                         System.Windows.MessageBoxButton.OK,
                         System.Windows.MessageBoxImage.Warning);
                 }
@@ -3664,8 +3618,8 @@ namespace OmenCore.ViewModels
             {
                 _logging.Error($"Failed to apply CPU power limits: {ex.Message}", ex);
                 System.Windows.MessageBox.Show(
-                    $"Error applying CPU power limits: {ex.Message}",
-                    "Power Limits Error",
+                    Strings.Format(nameof(Strings.CsVmCore_TuningCpuPowerErrorPrompt), ex.Message),
+                    Strings.CsVmCore_TuningCpuPowerErrorTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Error);
             }
@@ -3712,7 +3666,7 @@ namespace OmenCore.ViewModels
                 var (newPl1, newPl2, _, _, _) = _msrAccess.GetPowerLimitStatus();
                 CurrentPl1Watts = newPl1;
                 CurrentPl2Watts = newPl2;
-                CpuPowerLimitsStatus = $"✓ Reset to startup values (PL1: {newPl1:F0}W, PL2: {newPl2:F0}W)";
+                CpuPowerLimitsStatus = Strings.Format(nameof(Strings.CsVmCore_TuningCpuPowerReset), newPl1, newPl2);
 
                 _logging.Info($"CPU power limits reset to startup-read values (PL1={defaultPl1}W, PL2={defaultPl2}W)");
             }
@@ -4417,10 +4371,10 @@ namespace OmenCore.ViewModels
         {
             return modeName?.Trim().ToLowerInvariant() switch
             {
-                "quiet" or "silent" or "powersaver" => "Power saving mode - reduced fan noise, lower power limits. Best for quiet environments and light tasks.",
-                "performance" => "High performance mode - higher CPU/GPU power targets for gaming and heavy workloads.",
-                "turbo" or "extreme" => "Maximum configured performance profile for short high-load sessions.",
-                _ => "Default mode - balanced performance and power consumption. Good for everyday use."
+                "quiet" or "silent" or "powersaver" => Strings.CsVmCore_TuningQuietDescription,
+                "performance" => Strings.CsVmCore_TuningPerformanceDescription,
+                "turbo" or "extreme" => Strings.CsVmCore_TuningTurboDescription,
+                _ => Strings.CsVmCore_TuningBalancedDescription
             };
         }
         
@@ -4667,10 +4621,8 @@ namespace OmenCore.ViewModels
             if (showDialogIfBlocked)
             {
                 System.Windows.MessageBox.Show(
-                    "GPU OC increase detected while running on battery power.\n\n" +
-                    "Applying higher clocks/power limits on battery can cause unstable clocks, rapid battery drain, and sudden throttling.\n\n" +
-                    "Connect AC power before increasing GPU OC settings.",
-                    "AC Power Recommended",
+                    Strings.CsVmCore_TuningGpuOcBatteryPrompt,
+                    Strings.CsVmCore_TuningGpuOcBatteryTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning);
             }
@@ -4722,10 +4674,10 @@ namespace OmenCore.ViewModels
             }
             
             GpuOcStatus = GpuOcAvailable
-                ? "Reset to defaults (Core: 0 MHz, Memory: 0 MHz, Power: 100%, Voltage: 0 mV)"
+                ? Strings.CsVmCore_TuningGpuResetFull
                 : GpuPowerLimitAvailable
-                    ? "Reset to defaults (Power: 100%)"
-                    : "Reset to defaults for supported GPU tuning controls";
+                    ? Strings.CsVmCore_TuningGpuResetPower
+                    : Strings.CsVmCore_TuningGpuResetSupported;
             SaveGpuOcToConfig(applyOnStartup: false);
             _logging.Info("GPU OC reset to defaults");
         }
@@ -4748,18 +4700,18 @@ namespace OmenCore.ViewModels
 
                 if (coreSuccess && memSuccess && powerSuccess)
                 {
-                    GpuOcStatus = $"AMD GPU OC Applied: Core {AmdCoreClockOffset:+#;-#;0} MHz, Mem {AmdMemoryClockOffset:+#;-#;0} MHz, Power {AmdPowerLimitPercent}%";
+                    GpuOcStatus = Strings.Format(nameof(Strings.CsVmCore_TuningAmdGpuApplied), AmdCoreClockOffset, AmdMemoryClockOffset, AmdPowerLimitPercent);
                     _logging.Info($"✓ AMD GPU OC applied: Core={AmdCoreClockOffset}, Mem={AmdMemoryClockOffset}, Power={AmdPowerLimitPercent}%");
                 }
                 else
                 {
-                    GpuOcStatus = "AMD GPU OC: Some settings failed to apply";
+                    GpuOcStatus = Strings.CsVmCore_TuningAmdGpuApplyPartial;
                     _logging.Warn($"AMD GPU OC partial failure: Core={coreSuccess}, Mem={memSuccess}, Power={powerSuccess}");
                 }
             }
             catch (Exception ex)
             {
-                GpuOcStatus = $"AMD GPU OC Error: {ex.Message}";
+                GpuOcStatus = Strings.Format(nameof(Strings.CsVmCore_TuningAmdGpuError), ex.Message);
                 _logging.Error($"AMD GPU OC failed: {ex.Message}", ex);
             }
         }
@@ -4775,7 +4727,7 @@ namespace OmenCore.ViewModels
                 _amdGpuService.ResetToDefaults();
             }
 
-            GpuOcStatus = "AMD GPU OC reset to defaults";
+            GpuOcStatus = Strings.CsVmCore_TuningAmdGpuReset;
             _logging.Info("AMD GPU OC reset to defaults");
         }
 
@@ -4884,17 +4836,17 @@ namespace OmenCore.ViewModels
         {
             if (outcome.CpuUndervoltReset && outcome.GpuOcReset)
             {
-                return "Startup safety reset applied: an unconfirmed CPU undervolt test and GPU OC test were detected from the previous session. Tuning has been reset to safe defaults.";
+                return Strings.CsVmCore_TuningStartupSafetyResetAll;
             }
 
             if (outcome.CpuUndervoltReset)
             {
-                return "Startup safety reset applied: an unconfirmed CPU undervolt test was detected from the previous session. CPU undervolt has been reset to safe defaults.";
+                return Strings.CsVmCore_TuningStartupSafetyResetCpu;
             }
 
             if (outcome.GpuOcReset)
             {
-                return "Startup safety reset applied: an unconfirmed GPU OC test was detected from the previous session. GPU tuning has been reset to safe defaults.";
+                return Strings.CsVmCore_TuningStartupSafetyResetGpu;
             }
 
             return string.Empty;
@@ -5125,7 +5077,7 @@ namespace OmenCore.ViewModels
         {
             if (string.IsNullOrWhiteSpace(NewGpuOcProfileName))
             {
-                System.Windows.MessageBox.Show("Please enter a name for the profile.", "Profile Name Required",
+                System.Windows.MessageBox.Show(Strings.CsVmCore_TuningProfileNamePrompt, Strings.CsVmCore_TuningProfileNameRequired,
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
                 return;
             }
@@ -5134,8 +5086,8 @@ namespace OmenCore.ViewModels
             if (GpuOcProfiles.Any(p => p.Name == NewGpuOcProfileName && 
                 IsBuiltInGpuOcProfile(p.Name)))
             {
-                System.Windows.MessageBox.Show("Cannot overwrite built-in profiles. Please choose a different name.",
-                    "Invalid Name", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                System.Windows.MessageBox.Show(Strings.CsVmCore_TuningProfileBuiltInOverwrite,
+                    Strings.CsVmCore_TuningProfileInvalidName, System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }
             
@@ -5168,7 +5120,7 @@ namespace OmenCore.ViewModels
             // Clear input
             NewGpuOcProfileName = "";
             
-            GpuOcStatus = $"✓ Saved profile: {profile.Name}";
+            GpuOcStatus = Strings.Format(nameof(Strings.CsVmCore_TuningProfileSaved), profile.Name);
             _logging.Info($"Saved GPU OC profile: {profile.Name}");
         }
         
@@ -5183,7 +5135,7 @@ namespace OmenCore.ViewModels
             // Don't allow deleting built-in profiles
             if (IsBuiltInGpuOcProfile(SelectedGpuOcProfile.Name))
             {
-                System.Windows.MessageBox.Show("Cannot delete built-in profiles.", "Delete Profile",
+                System.Windows.MessageBox.Show(Strings.CsVmCore_TuningProfileBuiltInDelete, Strings.CsVmCore_TuningProfileDeleteTitle,
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }
@@ -5195,7 +5147,7 @@ namespace OmenCore.ViewModels
             // Save to config
             SaveGpuOcProfilesToConfig();
             
-            GpuOcStatus = $"Deleted profile: {profileName}";
+            GpuOcStatus = Strings.Format(nameof(Strings.CsVmCore_TuningProfileDeleted), profileName);
             _logging.Info($"Deleted GPU OC profile: {profileName}");
         }
         
@@ -5351,16 +5303,16 @@ namespace OmenCore.ViewModels
 
                 if (!GpuPowerBoostAvailable)
                 {
-                    return $"{modeName} • GPU Power: base";
+                    return Strings.Format(nameof(Strings.CsVmCore_TuningModeBaseGpuPower), modeName);
                 }
 
                 var boostText = GpuPowerBoostLevel switch
                 {
-                    "Maximum" => "+15W GPU Boost",
-                    "Extended" => "+25W GPU Boost",
-                    "Medium" => "Balanced GPU power",
-                    "Minimum" => "Base TGP",
-                    _ => "GPU power unknown"
+                    "Maximum" => Strings.CsVmCore_TuningGpuBoost15W,
+                    "Extended" => Strings.CsVmCore_TuningGpuBoost25W,
+                    "Medium" => Strings.CsVmCore_TuningGpuPowerBalanced,
+                    "Minimum" => Strings.CsVmCore_TuningGpuBaseTgp,
+                    _ => Strings.CsVmCore_TuningGpuPowerUnknown
                 };
 
                 return $"{modeName} • {boostText}";
@@ -5380,7 +5332,7 @@ namespace OmenCore.ViewModels
 
         /// <summary>What the selected mode will change beyond its power limits (5.0.0, WP-43).</summary>
         public string SelectedPerformanceModeEffectsSummary =>
-            SelectedPerformanceMode?.RememberedEffectsSummary ?? "Nothing yet - power limits only";
+            SelectedPerformanceMode?.RememberedEffectsSummary ?? Strings.CsVmCore_TuningModeMemoryNoEffects;
 
         private string _modeMemoryStatusText = string.Empty;
 
@@ -5416,7 +5368,7 @@ namespace OmenCore.ViewModels
             var snapshot = _performanceModeService.CaptureCurrentState();
             if (snapshot == null)
             {
-                ModeMemoryStatusText = "Could not read the current settings on this machine.";
+                ModeMemoryStatusText = Strings.CsVmCore_TuningModeMemoryReadFailed;
                 return;
             }
 
@@ -5426,7 +5378,7 @@ namespace OmenCore.ViewModels
 
             if (stored == null)
             {
-                ModeMemoryStatusText = $"'{selected.Name}' is not a saved mode, so there is nowhere to store this.";
+                ModeMemoryStatusText = Strings.Format(nameof(Strings.CsVmCore_TuningModeMemoryNotSaved), selected.Name);
                 return;
             }
 
@@ -5438,8 +5390,8 @@ namespace OmenCore.ViewModels
             OnPropertyChanged(nameof(SelectedPerformanceModeEffectsSummary));
 
             ModeMemoryStatusText = selected.HasRememberedEffects
-                ? $"'{selected.Name}' now remembers: {selected.RememberedEffectsSummary}"
-                : $"'{selected.Name}' has nothing to remember - the fan state could not be read.";
+                ? Strings.Format(nameof(Strings.CsVmCore_TuningModeMemorySaved), selected.Name, selected.RememberedEffectsSummary)
+                : Strings.Format(nameof(Strings.CsVmCore_TuningModeMemoryNoFanState), selected.Name);
 
             _logging.Info($"Performance mode '{selected.Name}' remembered current state: {selected.RememberedEffectsSummary}");
         }
@@ -5531,7 +5483,7 @@ namespace OmenCore.ViewModels
         {
             try
             {
-                UndervoltLastActionText = "Applying CPU tuning settings...";
+                UndervoltLastActionText = Strings.CsVmCore_TuningCpuApplying;
                 UndervoltLastActionColor = System.Windows.Media.Brushes.SkyBlue;
                 await ExecuteWithLoadingAsync(async () =>
                 {
@@ -5563,11 +5515,11 @@ namespace OmenCore.ViewModels
                     config.Undervolt.RespectExternalControllers = RespectExternalUndervolt;
                     // Do not modify ApplyOnStartup here — preserve the previously confirmed state.
                     _configService.Save(config);
-                }, "Applying undervolt settings...");
+                }, Strings.CsVmCore_TuningUndervoltApplying);
 
                 UndervoltLastActionText = IsAmdCpu
-                    ? $"Curve Optimizer applied: Core {RequestedCoreOffset:+0;-0;0} mV eq., iGPU {RequestedCacheOffset:+0;-0;0} mV eq."
-                    : $"Undervolt applied: Core {RequestedCoreOffset:+0;-0;0} mV, Cache {RequestedCacheOffset:+0;-0;0} mV";
+                    ? Strings.Format(nameof(Strings.CsVmCore_TuningCurveOptimizerApplied), RequestedCoreOffset, RequestedCacheOffset)
+                    : Strings.Format(nameof(Strings.CsVmCore_TuningUndervoltApplied), RequestedCoreOffset, RequestedCacheOffset);
                 UndervoltLastActionColor = System.Windows.Media.Brushes.Lime;
             }
             catch (Exception ex)
@@ -5577,15 +5529,11 @@ namespace OmenCore.ViewModels
                     operation: "ApplyUndervoltAsync",
                     message: "Failed to apply undervolt",
                     ex: ex);
-                UndervoltLastActionText = $"Apply failed: {ex.Message}";
+                UndervoltLastActionText = Strings.Format(nameof(Strings.CsVmCore_TuningApplyFailed), ex.Message);
                 UndervoltLastActionColor = System.Windows.Media.Brushes.OrangeRed;
                 System.Windows.MessageBox.Show(
-                    $"Failed to apply undervolt settings:\n\n{ex.Message}\n\n" +
-                    "This may be caused by:\n" +
-                    "• MSR access blocked (install PawnIO or disable Secure Boot)\n" +
-                    "• HVCI/Core Isolation enabled\n" +
-                    "• Unsupported CPU",
-                    "Undervolt Failed",
+                    Strings.Format(nameof(Strings.CsVmCore_TuningUndervoltFailedPrompt), ex.Message),
+                    Strings.CsVmCore_TuningUndervoltFailedTitle,
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Error);
             }
@@ -5595,10 +5543,10 @@ namespace OmenCore.ViewModels
         {
             try
             {
-                UndervoltLastActionText = IsAmdCpu ? "Resetting Curve Optimizer offsets..." : "Resetting undervolt offsets...";
+                UndervoltLastActionText = IsAmdCpu ? Strings.CsVmCore_TuningCoResetting : Strings.CsVmCore_TuningUndervoltResetting;
                 UndervoltLastActionColor = System.Windows.Media.Brushes.SkyBlue;
                 await _undervoltService.ResetAsync();
-                UndervoltLastActionText = IsAmdCpu ? "Curve Optimizer offsets reset to defaults" : "Undervolt offsets reset to defaults";
+                UndervoltLastActionText = IsAmdCpu ? Strings.CsVmCore_TuningCoReset : Strings.CsVmCore_TuningUndervoltReset;
                 UndervoltLastActionColor = System.Windows.Media.Brushes.Lime;
             }
             catch (Exception ex)
@@ -5608,7 +5556,7 @@ namespace OmenCore.ViewModels
                     operation: "ResetUndervoltAsync",
                     message: "Failed to reset undervolt",
                     ex: ex);
-                UndervoltLastActionText = $"Reset failed: {ex.Message}";
+                UndervoltLastActionText = Strings.Format(nameof(Strings.CsVmCore_TuningResetFailed), ex.Message);
                 UndervoltLastActionColor = System.Windows.Media.Brushes.OrangeRed;
             }
         }
@@ -5630,18 +5578,8 @@ namespace OmenCore.ViewModels
         private async Task ApplyAggressiveUndervoltAsync()
         {
             var result = System.Windows.MessageBox.Show(
-                "⚠️ WARNING: Aggressive Undervolt\n\n" +
-                "You are about to apply a -140mV undervolt offset.\n\n" +
-                "This is an aggressive setting that may cause:\n" +
-                "• Blue screen crashes (BSOD)\n" +
-                "• Application crashes or freezes\n" +
-                "• System instability under load\n\n" +
-                "Only proceed if you understand the risks and are prepared to:\n" +
-                "• Reboot if your system becomes unstable\n" +
-                "• Test thoroughly with stress tests (Prime95, OCCT)\n\n" +
-                "The undervolt will not persist after reboot, so a crash will reset it.\n\n" +
-                "Continue with -140mV undervolt?",
-                "Aggressive Undervolt Warning",
+                Strings.CsVmCore_TuningAggressiveUndervoltPrompt,
+                Strings.CsVmCore_TuningAggressiveUndervoltTitle,
                 System.Windows.MessageBoxButton.YesNo,
                 System.Windows.MessageBoxImage.Warning,
                 System.Windows.MessageBoxResult.No);
@@ -5836,7 +5774,7 @@ public class PerCoreOffsetViewModel : ViewModelBase
                 }
             }
 
-            public string OffsetText => OffsetMv.HasValue ? $"{OffsetMv.Value:+0;-0;0} mV" : "Global";
+            public string OffsetText => OffsetMv.HasValue ? $"{OffsetMv.Value:+0;-0;0} mV" : Strings.CsVmCore_TuningOffsetGlobal;
         }
     }
 }
