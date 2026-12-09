@@ -209,9 +209,15 @@ namespace OmenCore.Services
                     using var searcher = new System.Management.ManagementObjectSearcher(
                         "SELECT BatteryStatus FROM Win32_Battery");
                     
-                    foreach (var obj in searcher.Get())
+                    using var results = searcher.Get();
+                    ushort? firstStatus = null;
+                    foreach (var obj in results)
                     {
-                        var batteryStatus = (ushort)obj["BatteryStatus"];
+                        using var instance = obj;
+                        firstStatus ??= (ushort)instance["BatteryStatus"];
+                    }
+                    if (firstStatus is ushort batteryStatus)
+                    {
                         // 2 = On AC, 1 = Discharging
                         var isOnAc = batteryStatus == 2;
                         _logging.Debug($"AC detection (WMI): BatteryStatus={batteryStatus}, IsOnAc={isOnAc}");

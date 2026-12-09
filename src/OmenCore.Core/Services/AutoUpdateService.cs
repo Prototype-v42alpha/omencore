@@ -32,6 +32,10 @@ namespace OmenCore.Services
     {
         private static readonly TimeSpan DownloadRetention = TimeSpan.FromDays(14);
         private const string PartialDownloadSuffix = ".partial";
+        public const string UpstreamRepositorySlug = "theantipopau/omencore";
+        public const string CustomForkRepositoryUrl = "https://github.com/Prototype-v42alpha/omencore";
+        private const string UpstreamReleasesApiUrl = "https://api.github.com/repos/" + UpstreamRepositorySlug + "/releases";
+        private const string ForkInstallBlockedMessage = "Automatic overwrite installation is disabled on this custom fork (Prototype-v42alpha/omencore) to preserve local Chinese UI and hardware fixes. Please review releases and update manually.";
 
         private readonly LoggingService _logging;
         private readonly HttpClient _httpClient;
@@ -55,7 +59,14 @@ namespace OmenCore.Services
         /// </summary>
         public InstallationType InstallationType => _installationType;
         
-        public AutoUpdateService(LoggingService logging, string updateCheckUrl = "https://api.github.com/repos/theantipopau/omencore/releases/latest")
+        public bool AllowUpstreamOverwriteInstall { get; set; } = false;
+
+        public bool IsForkOverwriteProtectionActive => !AllowUpstreamOverwriteInstall;
+
+        public static bool IsUpstreamOverwriteUrl(string? url) =>
+            url?.Contains(UpstreamRepositorySlug, StringComparison.OrdinalIgnoreCase) == true;
+
+        public AutoUpdateService(LoggingService logging, string updateCheckUrl = UpstreamReleasesApiUrl + "/latest")
         {
             _logging = logging;
             _httpClient = new HttpClient
@@ -68,7 +79,7 @@ namespace OmenCore.Services
             _updateCheckUrl = updateCheckUrl;
             _releaseFeedUrl = updateCheckUrl.EndsWith("/latest", StringComparison.OrdinalIgnoreCase)
                 ? updateCheckUrl.Substring(0, updateCheckUrl.Length - "/latest".Length) + "?per_page=20"
-                : "https://api.github.com/repos/theantipopau/omencore/releases?per_page=20";
+                : UpstreamReleasesApiUrl + "?per_page=20";
             _downloadDirectory = Path.Combine(Path.GetTempPath(), "OmenCore", "Updates");
             Directory.CreateDirectory(_downloadDirectory);
             CleanupStaleDownloads();
@@ -169,6 +180,7 @@ namespace OmenCore.Services
         public void ConfigureBackgroundChecks(UpdatePreferences preferences)
         {
             _preferences = preferences;
+            AllowUpstreamOverwriteInstall = preferences.AllowUpstreamAutoInstall;
             
             // Stop existing timer if any
             _checkTimer?.Stop();
@@ -189,7 +201,8 @@ namespace OmenCore.Services
                     (int)TimeSpan.FromHours(preferences.CheckIntervalHours).TotalMilliseconds,
                     BackgroundTimerTier.Optional);
                 
-                _logging.Info($"Background update checks enabled (every {preferences.CheckIntervalHours}h)");
+                var mode = IsForkOverwriteProtectionActive ? " — notify-only (custom fork overwrite protection)" : string.Empty;
+                _logging.Info($"Background update checks enabled (every {preferences.CheckIntervalHours}h){mode}");
             }
             else
             {
@@ -351,8 +364,9 @@ namespace OmenCore.Services
                         ChangelogUrl = root.TryGetProperty("html_url", out var htmlUrl) ? htmlUrl.GetString() ?? string.Empty : string.Empty
                     };
 
-                    // Get download URL from assets - platform-aware selection
-                    if (root.TryGetProperty("assets", out var assets) && assets.GetArrayLength() > 0)
+                    var forkProtectionActive = IsForkOverwriteProtectionActive;
+                    // 允许安装时才提供下载地址
+                    if (!forkProtectionActive && root.TryGetProperty("assets", out var assets) && assets.GetArrayLength() > 0)
                     {
                         var selectedAsset = SelectPlatformAwareAsset(assets);
 
@@ -390,6 +404,11 @@ namespace OmenCore.Services
                         result.Message = $"Update available: v{latestVersion}";
                     }
                     
+                    if (forkProtectionActive)
+                    {
+                        result.Message += " Notify-only: automatic overwrite is disabled on this custom fork.";
+                    }
+
                     _logging.Info(result.Message);
                 }
                 else
@@ -555,6 +574,12 @@ namespace OmenCore.Services
         /// </summary>
         public async Task<string?> DownloadUpdateAsync(VersionInfo versionInfo, CancellationToken cancellationToken = default)
         {
+            if (IsForkOverwriteProtectionActive)
+            {
+                _logging.Warn($"Automatic update download of upstream packages is disabled on this custom fork ({CustomForkRepositoryUrl}) to preserve local Chinese UI and hardware fixes.");
+                return null;
+            }
+
             var lockTaken = false;
             string? tempDownloadPath = null;
 
@@ -762,6 +787,12 @@ namespace OmenCore.Services
         /// </summary>
         public async Task<UpdateInstallResult> InstallUpdateAsync(string installerPath)
         {
+            if (IsForkOverwriteProtectionActive)
+            {
+                _logging.Warn(ForkInstallBlockedMessage);
+                return new UpdateInstallResult { Success = false, Message = ForkInstallBlockedMessage };
+            }
+
             var result = new UpdateInstallResult();
             
             try

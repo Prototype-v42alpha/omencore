@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Management;
 
 namespace OmenCore.Services
@@ -115,32 +116,7 @@ namespace OmenCore.Services
                     @"root\wmi", $"SELECT {property}, Active FROM {className}");
                 using var results = searcher.Get();
 
-                int? firstSeen = null;
-                foreach (ManagementObject instance in results)
-                {
-                    using (instance)
-                    {
-                        var raw = instance[property];
-                        if (raw == null)
-                        {
-                            continue;
-                        }
-
-                        var value = Convert.ToInt32(raw);
-
-                        // Multi-battery machines enumerate every bay, including empty ones.
-                        // Prefer the active pack; fall back to the first that answered so a
-                        // single-battery machine reporting Active = false still gets a value.
-                        if (instance["Active"] is bool active && active)
-                        {
-                            return value;
-                        }
-
-                        firstSeen ??= value;
-                    }
-                }
-
-                return firstSeen;
+                return SelectBatteryReading(ReadBatteryEntries(results, property));
             }
             catch (Exception ex)
             {
@@ -149,6 +125,32 @@ namespace OmenCore.Services
                 logging?.Debug($"[Battery] {className}.{property} unavailable: {ex.Message}");
                 return null;
             }
+        }
+
+        private static IEnumerable<(int? Value, bool IsActive)> ReadBatteryEntries(ManagementObjectCollection results, string property)
+        {
+            foreach (ManagementObject instance in results)
+            {
+                (int? Value, bool IsActive) entry;
+                using (instance)
+                {
+                    var raw = instance[property];
+                    entry = raw == null ? (null, false) : (Convert.ToInt32(raw), instance["Active"] is true);
+                }
+                yield return entry;
+            }
+        }
+
+        internal static int? SelectBatteryReading(IEnumerable<(int? Value, bool IsActive)> entries)
+        {
+            int? activeValue = null;
+            int? firstSeen = null;
+            foreach (var (value, isActive) in entries)
+            {
+                firstSeen ??= value;
+                if (isActive) activeValue ??= value;
+            }
+            return activeValue ?? firstSeen;
         }
     }
 }

@@ -255,8 +255,14 @@ namespace OmenCore.Services
             try
             {
                 using var searcher = new ManagementObjectSearcher(OmenWmiNamespace, "SELECT * FROM HPBIOS_BIOSSettingInterface");
-                var results = searcher.Get();
-                _wmiAvailable = results.Count > 0;
+                using var results = searcher.Get();
+                bool found = false;
+                foreach (ManagementObject obj in results)
+                {
+                    using var instance = obj;
+                    found = true;
+                }
+                _wmiAvailable = found;
                 if (_wmiAvailable)
                 {
                     _logging.Info("✓ HP OMEN WMI keyboard lighting backend available");

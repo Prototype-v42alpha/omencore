@@ -38,11 +38,20 @@ namespace OmenCore.Hardware
         private CimSession? _cimSession;
         private CimInstance? _biosData;
         private CimInstance? _biosMethods;
+        private readonly object _commandLock = new();
         
         // Legacy WMI fallback for BIOS F.15+
         private bool _useLegacyWmi = false;
+        private static int _globalUseLegacyWmi;
         private static int _legacyFallbackTransitionLogged;
         private static int _legacyFallbackSuccessLogged;
+        private const uint WmiInvalidMethodParameters = 0x8004102f;
+
+        public static bool GlobalUseLegacyWmi => Volatile.Read(ref _globalUseLegacyWmi) != 0;
+
+        internal static void SetGlobalUseLegacyWmi(bool enabled) => Volatile.Write(ref _globalUseLegacyWmi, enabled ? 1 : 0);
+
+        internal static void ResetGlobalUseLegacyWmiForTests() => Volatile.Write(ref _globalUseLegacyWmi, 0);
         
         // Error throttling to reduce log spam
         private DateTime _lastErrorLog = DateTime.MinValue;
@@ -636,58 +645,7 @@ namespace OmenCore.Hardware
         {
             try
             {
-                // Create CIM session (like OmenMon)
-                _cimSession = CimSession.Create(null);
-                
-                // Set up the BIOS data structure with shared secret
-                _biosData = new CimInstance(_cimSession.GetClass(BIOS_NAMESPACE, BIOS_DATA));
-                _biosData.CimInstanceProperties["Sign"].Value = BiosSign;
-                
-                // Retrieve the BIOS methods instance
-                _biosMethods = new CimInstance(BIOS_METHOD_CLASS, BIOS_NAMESPACE);
-                _biosMethods.CimInstanceProperties.Add(CimProperty.Create("InstanceName", BIOS_METHOD_INSTANCE, CimFlags.Key));
-                _biosMethods = _cimSession.GetInstance(BIOS_NAMESPACE, _biosMethods);
-                
-                if (_biosMethods != null)
-                {
-                    _isAvailable = true;
-                    Status = "HP WMI BIOS interface available (CIM)";
-                    _logging?.Info($"✓ {Status}");
-
-                    // Query system data to validate and get thermal policy
-                    if (!QuerySystemData())
-                    {
-                        _logging?.Info("WMI BIOS: Initial query failed, attempting heartbeat sequence...");
-                        
-                        if (TryHeartbeatSequence())
-                        {
-                            _logging?.Info("✓ WMI BIOS initialized via heartbeat sequence");
-                            StartHeartbeat();
-                        }
-                        else
-                        {
-                            _isAvailable = false;
-                            Status = "HP WMI BIOS found but commands not functional";
-                            _logging?.Warn($"⚠️ {Status}");
-                        }
-                    }
-                    else
-                    {
-                        StartHeartbeat();
-                    }
-                    
-                    // Auto-detect max fan level after system data is available
-                    if (_isAvailable)
-                    {
-                        DetectMaxFanLevel();
-                    }
-                }
-                else
-                {
-                    _isAvailable = false;
-                    Status = "HP WMI BIOS interface not found";
-                    _logging?.Info($"HP WMI BIOS: {Status}");
-                }
+                InitializeBiosInterface();
             }
             catch (CimException ex)
             {
@@ -701,6 +659,57 @@ namespace OmenCore.Hardware
                 Status = $"Initialization failed: {ex.Message}";
                 _logging?.Error($"HP WMI BIOS: {Status}", ex);
             }
+            finally
+            {
+                if (!_isAvailable)
+                {
+                    ReleaseCimResources();
+                }
+            }
+        }
+
+        private void InitializeBiosInterface()
+        {
+            _useLegacyWmi = GlobalUseLegacyWmi;
+            _isAvailable = _useLegacyWmi ? HasLegacyBiosInstance() : InitializeCimInterface();
+            if (!_isAvailable)
+            {
+                Status = "HP WMI BIOS interface not found";
+                _logging?.Info($"HP WMI BIOS: {Status}");
+                return;
+            }
+
+            if (!QuerySystemData() && !TryHeartbeatSequence())
+            {
+                _isAvailable = false;
+                Status = "HP WMI BIOS found but commands not functional";
+                _logging?.Warn($"HP WMI BIOS: {Status}");
+                return;
+            }
+
+            StartHeartbeat();
+            DetectMaxFanLevel();
+            Status = _useLegacyWmi ? "HP WMI BIOS interface available (legacy WMI)" : "HP WMI BIOS interface available (CIM)";
+            _logging?.Info($"HP WMI BIOS: {Status}");
+        }
+
+        private bool InitializeCimInterface()
+        {
+            _cimSession = CimSession.Create(null);
+            using var dataClass = _cimSession.GetClass(BIOS_NAMESPACE, BIOS_DATA);
+            _biosData = new CimInstance(dataClass);
+            _biosData.CimInstanceProperties["Sign"].Value = BiosSign;
+
+            using var methodLookup = new CimInstance(BIOS_METHOD_CLASS, BIOS_NAMESPACE);
+            methodLookup.CimInstanceProperties.Add(CimProperty.Create("InstanceName", BIOS_METHOD_INSTANCE, CimFlags.Key));
+            _biosMethods = _cimSession.GetInstance(BIOS_NAMESPACE, methodLookup);
+            return _biosMethods != null;
+        }
+
+        private static bool HasLegacyBiosInstance()
+        {
+            using var biosInstance = GetLegacyBiosInstance(ConnectLegacyWmi());
+            return biosInstance != null;
         }
         
         internal static readonly Lazy<bool> HasVictusFanTachometers = new(() =>
@@ -795,6 +804,8 @@ namespace OmenCore.Hardware
         {
             lock (_instanceLock)
             {
+                if (!_heartbeatEnabled) return;
+
                 _heartbeatEnabled = false;
                 _instanceCount = Math.Max(0, _instanceCount - 1);
                 
@@ -2807,7 +2818,20 @@ namespace OmenCore.Hardware
         /// <returns>Output data bytes or empty array on success, null on failure</returns>
         private byte[]? SendBiosCommand(BiosCmd command, uint commandType, byte[]? inData, byte outDataSize)
         {
-            // Use legacy WMI if it was already determined to work
+            lock (_commandLock)
+            {
+                if (_disposed) return null;
+                if (!_useLegacyWmi && GlobalUseLegacyWmi)
+                {
+                    SwitchToLegacyWmi();
+                }
+
+                return SendBiosCommandCore(command, commandType, inData, outDataSize);
+            }
+        }
+
+        private byte[]? SendBiosCommandCore(BiosCmd command, uint commandType, byte[]? inData, byte outDataSize)
+        {
             if (_useLegacyWmi)
             {
                 return SendBiosCommandLegacy(command, commandType, inData, outDataSize);
@@ -2818,6 +2842,7 @@ namespace OmenCore.Hardware
                 
             // Initialize the output variable
             var outData = new byte[outDataSize];
+            bool cacheLegacyPreference = false;
             
             try
             {
@@ -2841,11 +2866,11 @@ namespace OmenCore.Hardware
                 }
 
                 // Prepare the method parameters
-                CimMethodParametersCollection methodParams = new();
+                using CimMethodParametersCollection methodParams = new();
                 methodParams.Add(CimMethodParameter.Create("InData", input, Microsoft.Management.Infrastructure.CimType.Instance, CimFlags.In));
 
                 // Set 5-second timeout to prevent UI freeze from WMI hangs
-                var options = new CimOperationOptions
+                using var options = new CimOperationOptions
                 {
                     Timeout = TimeSpan.FromSeconds(5)
                 };
@@ -2853,7 +2878,7 @@ namespace OmenCore.Hardware
                 // Call the pertinent method depending on the data size
                 // Note: InvokeMethod with CimInstance requires namespace-less overload
                 // The options parameter works with the (namespace, class, method, params, options) signature
-                CimMethodResult result = _cimSession.InvokeMethod(
+                using CimMethodResult result = _cimSession.InvokeMethod(
                     BIOS_NAMESPACE, BIOS_METHOD_CLASS, BIOS_METHOD + Convert.ToString(outDataSize), methodParams, options);
 
                 // Retrieve the resulting data
@@ -2896,6 +2921,10 @@ namespace OmenCore.Hardware
             }
             catch (CimException ex)
             {
+                cacheLegacyPreference = ex.StatusCode == WmiInvalidMethodParameters ||
+                    unchecked((uint)ex.HResult) == WmiInvalidMethodParameters ||
+                    ex.NativeErrorCode is NativeErrorCode.InvalidParameter or NativeErrorCode.Failed ||
+                    ex.Message.Contains("0x8004102f", StringComparison.OrdinalIgnoreCase);
                 // Log CIM failure once prominently, then keep subsequent entries at debug level.
                 var cimError = $"CIM command failed: {ex.Message} (NativeErrorCode: {ex.NativeErrorCode}, StatusCode: {ex.StatusCode})";
                 if (_useLegacyWmi || Interlocked.CompareExchange(ref _legacyFallbackTransitionLogged, 1, 0) == 1)
@@ -2933,9 +2962,11 @@ namespace OmenCore.Hardware
                 var legacyResult = SendBiosCommandLegacy(command, commandType, inData, outDataSize);
                 if (legacyResult != null)
                 {
-                    _useLegacyWmi = true; // Use legacy from now on
-                    _wmiCommandsDisabled = false;
-                    _consecutiveFailures = 0;
+                    if (cacheLegacyPreference)
+                    {
+                        SetGlobalUseLegacyWmi(true);
+                    }
+                    SwitchToLegacyWmi();
                     if (Interlocked.CompareExchange(ref _legacyFallbackSuccessLogged, 1, 0) == 0)
                     {
                         _logging?.Info("✓ Legacy WMI fallback successful - switching to legacy mode");
@@ -2946,6 +2977,24 @@ namespace OmenCore.Hardware
             
             return null;
         }
+
+        private void SwitchToLegacyWmi()
+        {
+            _useLegacyWmi = true;
+            _wmiCommandsDisabled = false;
+            _consecutiveFailures = 0;
+            ReleaseCimResources();
+        }
+
+        private void ReleaseCimResources()
+        {
+            using var cimSession = _cimSession;
+            using var biosMethods = _biosMethods;
+            using var biosData = _biosData;
+            _biosData = null;
+            _biosMethods = null;
+            _cimSession = null;
+        }
         
         /// <summary>
         /// Legacy System.Management WMI fallback for BIOS F.15+ compatibility.
@@ -2955,75 +3004,27 @@ namespace OmenCore.Hardware
         {
             try
             {
-                var scope = new ManagementScope(@"\\.\root\wmi");
-                scope.Connect();
-                
-                // Get the BIOS methods instance
-                using var methodClass = new ManagementClass(scope, new ManagementPath("hpqBIntM"), null);
-                using var instances = methodClass.GetInstances();
-                
-                ManagementObject? biosInstance = null;
-                foreach (ManagementObject obj in instances)
-                {
-                    if (obj["InstanceName"]?.ToString()?.Contains(BIOS_METHOD_INSTANCE) == true)
-                    {
-                        biosInstance = obj;
-                        break;
-                    }
-                    obj.Dispose();
-                }
-                
+                var scope = ConnectLegacyWmi();
+                using var biosInstance = GetLegacyBiosInstance(scope);
                 if (biosInstance == null)
                 {
                     _logging?.Debug("Legacy WMI: BIOS instance not found");
                     return null;
                 }
-                
-                using (biosInstance)
-                {
-                    // Create input data object
-                    using var dataClass = new ManagementClass(scope, new ManagementPath("hpqBDataIn"), null);
-                    using var inputData = dataClass.CreateInstance();
-                    
-                    inputData["Sign"] = BiosSign;
-                    inputData["Command"] = (uint)command;
-                    inputData["CommandType"] = commandType;
-                    inputData["Size"] = (uint)(inData?.Length ?? 0);
-                    if (inData != null)
-                    {
-                        inputData["hpqBData"] = inData;
-                    }
-                    
-                    // Invoke method
-                    string methodName = $"hpqBIOSInt{outDataSize}";
-                    var inParams = biosInstance.GetMethodParameters(methodName);
-                    inParams["InData"] = inputData;
-                    
-                    var outParams = biosInstance.InvokeMethod(methodName, inParams, null);
-                    
-                    if (outParams != null)
-                    {
-                        var outDataObj = outParams["OutData"] as ManagementBaseObject;
-                        if (outDataObj != null)
-                        {
-                            var returnCode = Convert.ToInt32(outDataObj["rwReturnCode"]);
-                            if (returnCode == 0)
-                            {
-                                TrackCommandResult(true);
-                                AddCommandToHistory(commandType, true);
-                                if (outDataSize > 0)
-                                {
-                                    return outDataObj["Data"] as byte[] ??
-                                        (commandType == CMD_VICTUS_FAN_TACHOMETER ? null : new byte[outDataSize]);
-                                }
-                                return new byte[0];
-                            }
-                            _logging?.Debug($"Legacy WMI: Command returned code {returnCode}");
-                            TrackCommandResult(false);
-                            AddCommandToHistory(commandType, false, $"Return code {returnCode}");
-                        }
-                    }
-                }
+                using var dataClass = new ManagementClass(scope, new ManagementPath(BIOS_DATA), null);
+                using var inputData = dataClass.CreateInstance();
+                inputData["Sign"] = BiosSign;
+                inputData["Command"] = (uint)command;
+                inputData["CommandType"] = commandType;
+                inputData["Size"] = (uint)(inData?.Length ?? 0);
+                if (inData != null) inputData["hpqBData"] = inData;
+
+                string methodName = $"{BIOS_METHOD}{outDataSize}";
+                using var inParams = biosInstance.GetMethodParameters(methodName);
+                inParams["InData"] = inputData;
+                using var outParams = biosInstance.InvokeMethod(methodName, inParams, null);
+                using var outDataObj = outParams?["OutData"] as ManagementBaseObject;
+                return outDataObj == null ? null : ReadLegacyCommandResult(outDataObj, commandType, outDataSize);
             }
             catch (Exception ex)
             {
@@ -3033,6 +3034,57 @@ namespace OmenCore.Hardware
             }
             
             return null;
+        }
+
+        private byte[]? ReadLegacyCommandResult(ManagementBaseObject outData, uint commandType, byte outDataSize)
+        {
+            var returnCode = Convert.ToInt32(outData[BIOS_RETURN_CODE_FIELD]);
+            if (returnCode != 0)
+            {
+                _logging?.Debug($"Legacy WMI: Command returned code {returnCode}");
+                TrackCommandResult(false);
+                AddCommandToHistory(commandType, false, $"Return code {returnCode}");
+                return null;
+            }
+            TrackCommandResult(true);
+            AddCommandToHistory(commandType, true);
+            if (outDataSize == 0) return Array.Empty<byte>();
+            return outData["Data"] as byte[] ?? (commandType == CMD_VICTUS_FAN_TACHOMETER ? null : new byte[outDataSize]);
+        }
+
+        private static ManagementScope ConnectLegacyWmi()
+        {
+            var scope = new ManagementScope(BIOS_NAMESPACE);
+            scope.Connect();
+            return scope;
+        }
+
+        private static ManagementObject? GetLegacyBiosInstance(ManagementScope scope)
+        {
+            ManagementObject? match = null;
+            try
+            {
+                using var methodClass = new ManagementClass(scope, new ManagementPath(BIOS_METHOD_CLASS), null);
+                using var instances = methodClass.GetInstances();
+                foreach (ManagementObject obj in instances)
+                {
+                    try
+                    {
+                        if (match == null && obj["InstanceName"]?.ToString()?.Contains(BIOS_METHOD_INSTANCE) == true)
+                            match = obj;
+                    }
+                    finally
+                    {
+                        if (!ReferenceEquals(obj, match)) obj.Dispose();
+                    }
+                }
+                return match;
+            }
+            catch
+            {
+                match?.Dispose();
+                throw;
+            }
         }
         
         /// <summary>
@@ -3191,10 +3243,19 @@ namespace OmenCore.Hardware
             try
             {
                 using var searcher = new System.Management.ManagementObjectSearcher("SELECT Model FROM Win32_ComputerSystem");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                string? model = null;
+                bool first = true;
+                foreach (var obj in results)
                 {
-                    return obj["Model"]?.ToString();
+                    using (obj)
+                    {
+                        if (!first) continue;
+                        model = obj["Model"]?.ToString();
+                        first = false;
+                    }
                 }
+                return model;
             }
             catch
             {
@@ -3338,13 +3399,12 @@ namespace OmenCore.Hardware
 
         public void Dispose()
         {
-            if (!_disposed)
+            lock (_commandLock)
             {
-                StopHeartbeat();
-                _biosData?.Dispose();
-                _biosMethods?.Dispose();
-                _cimSession?.Dispose();
+                if (_disposed) return;
                 _disposed = true;
+                StopHeartbeat();
+                ReleaseCimResources();
             }
         }
     }

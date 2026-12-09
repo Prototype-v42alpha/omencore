@@ -36,6 +36,51 @@ public class GameProfileServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializeAsync_DefersProcessMonitor_WhenZeroProfilesConfigured()
+    {
+        using var service = CreateService(out var monitor);
+
+        await service.InitializeAsync();
+
+        service.IsAutomationEnabled.Should().BeTrue();
+        service.Profiles.Should().BeEmpty();
+        monitor.TrackedProcessCount.Should().Be(0);
+        monitor.IsMonitoring.Should().BeFalse();
+        monitor.IsEventDrivenDetectionActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ProfilesChanged_AfterInitialize_StartsAndStopsProcessMonitorOnDemand()
+    {
+        using var service = CreateService(out var monitor);
+        await service.InitializeAsync();
+        var importPath = Path.Combine(_tempDir, "import.json");
+        await File.WriteAllTextAsync(importPath, """
+            [{"Name":"Test game","ExecutableName":"omen-profile-monitor-test.exe","IsEnabled":true}]
+            """);
+
+        (await service.ImportProfilesAsync(importPath)).Should().Be(1);
+        monitor.TrackedProcessCount.Should().Be(1);
+        monitor.IsMonitoring.Should().BeTrue();
+
+        var profile = service.Profiles.Single();
+        profile.IsEnabled = false;
+        await service.UpdateProfileAsync(profile);
+        monitor.TrackedProcessCount.Should().Be(0);
+        monitor.IsMonitoring.Should().BeFalse();
+        monitor.IsEventDrivenDetectionActive.Should().BeFalse();
+
+        profile.IsEnabled = true;
+        await service.UpdateProfileAsync(profile);
+        monitor.IsMonitoring.Should().BeTrue();
+
+        await service.DeleteProfileAsync(profile);
+        monitor.TrackedProcessCount.Should().Be(0);
+        monitor.IsMonitoring.Should().BeFalse();
+        monitor.IsEventDrivenDetectionActive.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task InitializeAsync_DoesNotStartProcessMonitor_WhenGameProfilesFeatureDisabled()
     {
         var config = new ConfigurationService();

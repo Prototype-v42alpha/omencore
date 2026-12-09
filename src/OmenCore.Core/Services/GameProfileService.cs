@@ -22,6 +22,7 @@ namespace OmenCore.Services
         private GameProfile? _activeProfile;
         private GameProfile? _lastExitedProfile;
         private DateTime _activeProfileStartTime;
+        private bool _initialized;
 
         public ReadOnlyObservableCollection<GameProfile> Profiles { get; }
 
@@ -84,16 +85,8 @@ namespace OmenCore.Services
             await LoadProfilesAsync();
             _logging.Info($"Game profile service initialized with {_profiles.Count} profile(s)");
 
-            UpdateTrackedProcesses();
-            if (IsAutomationEnabled)
-            {
-                _processMonitor.StartMonitoring();
-            }
-            else
-            {
-                _processMonitor.StopMonitoring();
-                _logging.Info("Game profile process monitoring is disabled in feature settings");
-            }
+            _initialized = true;
+            UpdateTrackedProcesses(logWhenDisabled: true);
         }
 
         /// <summary>
@@ -120,6 +113,10 @@ namespace OmenCore.Services
                         _profiles.Add(profile);
                     }
                     _logging.Info($"Loaded {_profiles.Count} game profile(s)");
+                    if (_initialized)
+                    {
+                        UpdateTrackedProcesses();
+                    }
                 }
             }
             catch (Exception ex)
@@ -448,7 +445,7 @@ namespace OmenCore.Services
             }
         }
 
-        private void UpdateTrackedProcesses()
+        private void UpdateTrackedProcesses(bool logWhenDisabled = false)
         {
             _processMonitor.ClearTrackedProcesses();
 
@@ -456,6 +453,34 @@ namespace OmenCore.Services
             {
                 _processMonitor.TrackProcess(profile.ExecutableName);
             }
+
+            SyncProcessMonitoringState(logWhenDisabled);
+        }
+
+        private void SyncProcessMonitoringState(bool logWhenDisabled = false)
+        {
+            if (!_initialized)
+                return;
+
+            if (!IsAutomationEnabled)
+            {
+                _processMonitor.StopMonitoring();
+                if (logWhenDisabled)
+                    _logging.Info("Game profile process monitoring is disabled in feature settings");
+                return;
+            }
+
+            if (_processMonitor.TrackedProcessCount == 0)
+            {
+                if (_processMonitor.IsMonitoring)
+                    _processMonitor.StopMonitoring();
+
+                _logging.Info("Game profile process monitoring deferred (0 enabled profile(s)) — skipping Win32_ProcessStartTrace/Win32_ProcessStopTrace subscriptions");
+                return;
+            }
+
+            if (!_processMonitor.IsMonitoring)
+                _processMonitor.StartMonitoring();
         }
 
         public void Dispose()

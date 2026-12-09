@@ -25,10 +25,13 @@ namespace OmenCore.Hardware
         // Provider instances for testing
         private OghServiceProxy? _oghProxy;
         private HpWmiBios? _wmiBios;
+        private readonly bool _ownsWmiBios;
 
-        public CapabilityDetectionService(LoggingService? logging = null)
+        public CapabilityDetectionService(LoggingService? logging = null, HpWmiBios? wmiBios = null)
         {
             _logging = logging;
+            _wmiBios = wmiBios;
+            _ownsWmiBios = wmiBios == null;
         }
 
         /// <summary>
@@ -329,9 +332,11 @@ namespace OmenCore.Hardware
             {
                 // Get system info from WMI
                 using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem");
-                foreach (var obj in searcher.Get())
+                using var systems = searcher.Get();
+                foreach (var obj in systems)
                 {
-                    Capabilities.ModelName = obj["Model"]?.ToString() ?? "";
+                    using var system = obj;
+                    Capabilities.ModelName = system["Model"]?.ToString() ?? "";
                     _logging?.Info($"  Model: {Capabilities.ModelName}");
                 }
                 
@@ -343,19 +348,23 @@ namespace OmenCore.Hardware
                 
                 // Get BIOS info
                 using var biosSearcher = new ManagementObjectSearcher("SELECT * FROM Win32_BIOS");
-                foreach (var obj in biosSearcher.Get())
+                using var biosResults = biosSearcher.Get();
+                foreach (var obj in biosResults)
                 {
-                    Capabilities.BiosVersion = obj["SMBIOSBIOSVersion"]?.ToString() ?? "";
-                    Capabilities.SerialNumber = obj["SerialNumber"]?.ToString() ?? "";
+                    using var bios = obj;
+                    Capabilities.BiosVersion = bios["SMBIOSBIOSVersion"]?.ToString() ?? "";
+                    Capabilities.SerialNumber = bios["SerialNumber"]?.ToString() ?? "";
                     _logging?.Info($"  BIOS: {Capabilities.BiosVersion}");
                 }
                 
                 // Get baseboard info for product ID
                 using var boardSearcher = new ManagementObjectSearcher("SELECT * FROM Win32_BaseBoard");
-                foreach (var obj in boardSearcher.Get())
+                using var boards = boardSearcher.Get();
+                foreach (var obj in boards)
                 {
-                    Capabilities.ProductId = obj["Product"]?.ToString() ?? "";
-                    Capabilities.BoardId = obj["SerialNumber"]?.ToString() ?? "";
+                    using var board = obj;
+                    Capabilities.ProductId = board["Product"]?.ToString() ?? "";
+                    Capabilities.BoardId = board["SerialNumber"]?.ToString() ?? "";
                     _logging?.Info($"  Product ID: {Capabilities.ProductId}");
                 }
             }
@@ -499,9 +508,11 @@ namespace OmenCore.Hardware
             try
             {
                 using var searcher = new ManagementObjectSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (var obj in results)
                 {
-                    if (obj["ChassisTypes"] is ushort[] chassisTypes && chassisTypes.Length > 0)
+                    using var instance = obj;
+                    if (instance["ChassisTypes"] is ushort[] chassisTypes && chassisTypes.Length > 0)
                     {
                         var chassisValue = chassisTypes[0];
                         Capabilities.Chassis = (ChassisType)chassisValue;
@@ -630,8 +641,12 @@ namespace OmenCore.Hardware
                     // Check if PawnIO driver is loaded via WMI
                     using var searcher = new ManagementObjectSearcher(
                         "SELECT * FROM Win32_SystemDriver WHERE Name LIKE '%PawnIO%'");
-                    if (searcher.Get().Count > 0)
+                    using var results = searcher.Get();
+                    foreach (var obj in results)
+                    {
+                        using var driver = obj;
                         installedInRegistry = true;
+                    }
                 }
                 
                 if (!installedInRegistry)
@@ -679,7 +694,7 @@ namespace OmenCore.Hardware
             
             try
             {
-                _wmiBios = new HpWmiBios(_logging);
+                _wmiBios ??= new HpWmiBios(_logging);
                 
                 if (_wmiBios.IsAvailable)
                 {
@@ -821,9 +836,11 @@ namespace OmenCore.Hardware
             {
                 // Detect GPU vendor
                 using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (var obj in results)
                 {
-                    var name = obj["Name"]?.ToString() ?? "";
+                    using var controller = obj;
+                    var name = controller["Name"]?.ToString() ?? "";
                     if (name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
                     {
                         Capabilities.GpuVendor = GpuVendor.Nvidia;
@@ -1370,7 +1387,10 @@ namespace OmenCore.Hardware
             if (!_disposed)
             {
                 _oghProxy?.Dispose();
-                _wmiBios?.Dispose();
+                if (_ownsWmiBios)
+                {
+                    _wmiBios?.Dispose();
+                }
                 _disposed = true;
             }
         }

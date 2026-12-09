@@ -319,9 +319,11 @@ namespace OmenCore.Services
                     "SELECT * FROM meta_class WHERE __CLASS LIKE '%BIOS%' OR __CLASS LIKE '%HP%' OR __CLASS LIKE '%OMEN%' OR __CLASS LIKE '%aborpc%'");
                 
                 var classes = new System.Collections.Generic.List<string>();
-                foreach (ManagementObject obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    var className = obj["__CLASS"]?.ToString();
+                    using var instance = obj;
+                    var className = instance["__CLASS"]?.ToString();
                     if (!string.IsNullOrEmpty(className) && className.Contains("Event", StringComparison.OrdinalIgnoreCase))
                     {
                         classes.Add(className);
@@ -405,7 +407,15 @@ namespace OmenCore.Services
 
                     var watcher = new ManagementEventWatcher(scope, new EventQuery(queryStr));
                     watcher.EventArrived += OnWmiEventArrived;
-                    watcher.Start();
+                    try
+                    {
+                        watcher.Start();
+                    }
+                    catch
+                    {
+                        watcher.Dispose();
+                        throw;
+                    }
 
                     _wmiEventWatcher = watcher;
                     var shortQuery = queryStr.Length > 50 ? queryStr.Substring(0, 50) + "..." : queryStr;
@@ -426,6 +436,7 @@ namespace OmenCore.Services
 
         private void OnWmiEventArrived(object sender, EventArrivedEventArgs e)
         {
+            using var wmiEvent = e.NewEvent;
             try
             {
                 // Check if we should suppress OMEN key during RDP sessions
@@ -438,7 +449,6 @@ namespace OmenCore.Services
                 // Even though we query for eventId=29, eventData=8613, HP BIOS on some models
                 // may use the same event codes for brightness and other Fn keys.
                 // We need to verify the actual event data to filter out false positives.
-                var wmiEvent = e.NewEvent;
                 var className = wmiEvent.ClassPath?.ClassName ?? "Unknown";
 
                 // Dump all event properties at debug level to help field triage

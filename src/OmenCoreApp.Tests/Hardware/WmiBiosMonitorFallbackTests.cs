@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using FluentAssertions;
 using OmenCore.Hardware;
 using Xunit;
@@ -81,5 +83,99 @@ namespace OmenCoreApp.Tests.Hardware
             method.Should().NotBeNull();
             method!.Invoke(null, new object[] { workerOverride }).Should().Be(expected);
         }
+
+        [Theory]
+        [InlineData("OMEN by HP Laptop 17-CK0xxx", null, true)]
+        [InlineData("HP Laptop", "88fe", true)]
+        [InlineData("HP Laptop (88FE)", null, true)]
+        [InlineData("HP Laptop", "88D2", false)]
+        public void ShouldPreferWorkerCpuTempForHardware_MatchesModelOrBaseBoard(string model, string? board, bool expected)
+        {
+            WmiBiosMonitor.ShouldPreferWorkerCpuTempForHardware(model, board).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(2, 0)]
+        [InlineData(3, 30)]
+        [InlineData(4, 60)]
+        [InlineData(5, 120)]
+        [InlineData(8, 300)]
+        public void EffectiveFallbackCooldown_BeginsWithThirdConsecutiveTimeout(int timeoutStreak, int expectedSeconds)
+        {
+            WmiBiosMonitor.CalculateEffectiveFallbackCooldownSeconds(timeoutStreak).Should().Be(expectedSeconds);
+        }
+
+        [Fact]
+        public void WorkerReadTimeout_ReusesRecentHighTemperatureAndKeepsPendingTask()
+        {
+            var monitor = NewMonitorForFallbackTest();
+            var pending = new TaskCompletionSource<double>();
+            Field("_inFlightCpuFallbackTask").SetValue(monitor, pending.Task);
+            Field("_workerBackedCpuTempOverrideEnabled").SetValue(monitor, true);
+
+            InvokeFallback(monitor).Should().BeTrue();
+
+            Field("_cachedCpuTemp").GetValue(monitor).Should().Be(91.0);
+            Field("_inFlightCpuFallbackTask").GetValue(monitor).Should().BeSameAs(pending.Task);
+            Field("_cpuFallbackReadDisabledUntilUtc").GetValue(monitor).Should().Be(DateTime.MinValue);
+            monitor.CpuTemperatureAuthoritySource.Should().Be("LHM Worker Override");
+
+            pending.SetResult(89.0);
+            InvokeFallback(monitor).Should().BeTrue();
+            Field("_inFlightCpuFallbackTask").GetValue(monitor).Should().BeNull();
+            Field("_cachedCpuTemp").GetValue(monitor).Should().Be(89.0);
+        }
+
+        [Theory]
+        [InlineData("LHM Fallback", false, 55, 91)]
+        [InlineData("LHM Worker Override", false, 55, 91)]
+        [InlineData("WMI BIOS", true, 96, 96)]
+        public void UnusableWorkerReading_UsesHigherTemperatureDuringFallback(string source, bool holdActive, double wmiTemp, double expected)
+        {
+            var monitor = NewMonitorForFallbackTest();
+            Field("_cpuTemperatureAuthoritySource").SetValue(monitor, source);
+            Field("_cachedCpuTemp").SetValue(monitor, wmiTemp);
+            Field("_cpuFallbackHoldUntilUtc").SetValue(monitor, holdActive ? DateTime.UtcNow.AddMinutes(1) : DateTime.MinValue);
+            Field("_cpuFallbackReadDisabledUntilUtc").SetValue(monitor, DateTime.UtcNow.AddSeconds(30));
+
+            InvokeFallback(monitor).Should().BeTrue();
+
+            Field("_cachedCpuTemp").GetValue(monitor).Should().Be(expected);
+            monitor.CpuTemperatureAuthoritySource.Should().Be("LHM Fallback");
+        }
+
+        [Fact]
+        public void WorkerOverrideWithoutRecentReading_MarksTemperatureUnavailableUntilRecovery()
+        {
+            var monitor = NewMonitorForFallbackTest();
+            Field("_workerBackedCpuTempOverrideEnabled").SetValue(monitor, true);
+            Field("_lastWorkerCpuTempReadingUtc").SetValue(monitor, DateTime.UtcNow.AddMinutes(-6));
+            Field("_inFlightCpuFallbackTask").SetValue(monitor, Task.FromResult(0.0));
+
+            InvokeFallback(monitor).Should().BeFalse();
+            Field("_workerCpuTempUnavailable").GetValue(monitor).Should().Be(true);
+
+            Field("_inFlightCpuFallbackTask").SetValue(monitor, Task.FromResult(89.0));
+            InvokeFallback(monitor).Should().BeTrue();
+            Field("_workerCpuTempUnavailable").GetValue(monitor).Should().Be(false);
+        }
+
+        private static WmiBiosMonitor NewMonitorForFallbackTest()
+        {
+            var monitor = (WmiBiosMonitor)RuntimeHelpers.GetUninitializedObject(typeof(WmiBiosMonitor));
+            Field("_cachedCpuTemp").SetValue(monitor, 55.0);
+            Field("_lastWorkerCpuTempReading").SetValue(monitor, 91.0);
+            Field("_lastWorkerCpuTempReadingUtc").SetValue(monitor, DateTime.UtcNow);
+            Field("_cpuTemperatureAuthoritySource").SetValue(monitor, "WMI BIOS");
+            return monitor;
+        }
+
+        private static FieldInfo Field(string name) =>
+            typeof(WmiBiosMonitor).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private static bool InvokeFallback(WmiBiosMonitor monitor) =>
+            (bool)typeof(WmiBiosMonitor).GetMethod("TryApplyCpuTemperatureFallback", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(monitor, null)!;
     }
 }

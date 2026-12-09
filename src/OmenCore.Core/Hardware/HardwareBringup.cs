@@ -17,7 +17,7 @@ namespace OmenCore.Hardware
     /// </summary>
     public class HardwareBringup
     {
-        public HardwareBringup(LoggingService logging, AppConfig config)
+        public HardwareBringup(LoggingService logging, AppConfig config, HpWmiBios? sharedWmiBios = null)
         {
             // ═══════════════════════════════════════════════════════════════════
             // SELF-SUSTAINING MONITORING ARCHITECTURE (v2.8.6+)
@@ -114,7 +114,8 @@ namespace OmenCore.Hardware
             StartupTimeline.Mark("hardware_pawnio_msr");
 
             // 3. Create self-sustaining WmiBiosMonitor as PRIMARY monitoring bridge
-            var wmiBiosMonitor = new WmiBiosMonitor(logging, nvapiForMonitoring, msrForMonitoring);
+            var wmiBiosMonitor = new WmiBiosMonitor(logging, nvapiForMonitoring, msrForMonitoring, sharedWmiBios);
+            var wmiBios = wmiBiosMonitor.WmiBios;
 
             // If battery monitoring is disabled in config, prevent all battery WMI queries
             if (config.Battery?.DisableMonitoring == true)
@@ -138,7 +139,7 @@ namespace OmenCore.Hardware
             WmiBiosMonitor = wmiBiosMonitor;
 
             // Run capability detection to identify available backends
-            var capabilityService = new CapabilityDetectionService(logging);
+            var capabilityService = new CapabilityDetectionService(logging, wmiBios);
             var capabilities = capabilityService.DetectCapabilities();
             StartupTimeline.Mark("hardware_capability_detection");
             var pawnIoBackend = capabilities.BackendStatuses.FirstOrDefault(b =>
@@ -148,8 +149,7 @@ namespace OmenCore.Hardware
             capabilityService.ProbeRuntimeCapabilities();
             StartupTimeline.Mark("hardware_runtime_probe");
 
-            // Purely local to this bring-up sequence — nothing outside this constructor keeps a
-            // reference, so dispose its own WMI wrapper now instead of leaving it for the GC finalizer.
+            // 释放探测服务自身的资源
             try { capabilityService.Dispose(); }
             catch (Exception ex) { logging.Debug($"CapabilityDetectionService dispose failed: {ex.Message}"); }
 
@@ -204,7 +204,7 @@ namespace OmenCore.Hardware
             // Create fan controller with intelligent backend selection using pre-detected capabilities.
             // Priority: OGH Proxy > WMI BIOS (no driver) > EC (PawnIO-preferred) > Fallback (monitoring only)
             var fanControllerFactory = new FanControllerFactory(wmiBiosMonitor, ec, config.EcFanRegisterMap, logging, capabilities, config.MaxFanLevelOverride,
-                skipV1LevelHint: config.Features?.SkipV1FanLevelHint == true);
+                skipV1LevelHint: config.Features?.SkipV1FanLevelHint == true, wmiBios: wmiBios);
             FanController = fanControllerFactory.Create();
             FanBackend = fanControllerFactory.ActiveBackend;
             StartupTimeline.Mark("hardware_fan_controller");

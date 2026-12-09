@@ -137,8 +137,12 @@ namespace OmenCore.Services
             try
             {
                 using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM hpqBIntM");
-                var results = searcher.Get();
-                check.IsDetected = results.Count > 0;
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
+                {
+                    using var instance = obj;
+                    check.IsDetected = true;
+                }
                 check.Status = check.IsDetected ? "OK" : "Missing";
                 check.Details = check.IsDetected 
                     ? "HP WMI BIOS interface available" 
@@ -370,35 +374,33 @@ private DependencyCheck CheckPawnIODriver()
                 try
                 {
                     // CPU Information
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_Processor"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_Processor", cpu =>
                     {
-                        var cpu = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (cpu != null)
-                        {
-                            info.CpuName = cpu["Name"]?.ToString()?.Trim() ?? "Unknown CPU";
-                            info.CpuCores = Convert.ToInt32(cpu["NumberOfCores"] ?? 0);
-                            info.CpuThreads = Convert.ToInt32(cpu["NumberOfLogicalProcessors"] ?? 0);
-                            
-                            // Detect CPU vendor
-                            var cpuName = info.CpuName.ToLowerInvariant();
-                            if (cpuName.Contains("intel"))
-                                info.CpuVendor = "Intel";
-                            else if (cpuName.Contains("amd"))
-                                info.CpuVendor = "AMD";
-                            else
-                                info.CpuVendor = "Unknown";
+                        info.CpuName = cpu["Name"]?.ToString()?.Trim() ?? "Unknown CPU";
+                        info.CpuCores = Convert.ToInt32(cpu["NumberOfCores"] ?? 0);
+                        info.CpuThreads = Convert.ToInt32(cpu["NumberOfLogicalProcessors"] ?? 0);
 
-                            // detect Strix Point (14th Gen Intel) by name pattern
-                            info.IsStrixPointCpu = IsStrixPointCpu(cpuName);
-                        }
-                    }
+                        // Detect CPU vendor
+                        var cpuName = info.CpuName.ToLowerInvariant();
+                        if (cpuName.Contains("intel"))
+                            info.CpuVendor = "Intel";
+                        else if (cpuName.Contains("amd"))
+                            info.CpuVendor = "AMD";
+                        else
+                            info.CpuVendor = "Unknown";
+
+                        // detect Strix Point (14th Gen Intel) by name pattern
+                        info.IsStrixPointCpu = IsStrixPointCpu(cpuName);
+                    });
                     
                     // RAM Information
                     long totalRamBytes = 0;
                     using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PhysicalMemory"))
                     {
-                        foreach (var ram in searcher.Get().Cast<ManagementObject>())
+                        using var results = searcher.Get();
+                        foreach (ManagementObject obj in results)
                         {
+                            using var ram = obj;
                             totalRamBytes += Convert.ToInt64(ram["Capacity"] ?? 0);
                         }
                     }
@@ -408,8 +410,10 @@ private DependencyCheck CheckPawnIODriver()
                     // GPU Information - collect all GPUs
                     using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController"))
                     {
-                        foreach (var gpu in searcher.Get().Cast<ManagementObject>())
+                        using var results = searcher.Get();
+                        foreach (ManagementObject obj in results)
                         {
+                            using var gpu = obj;
                             var gpuInfo = new GpuInfo
                             {
                                 Name = gpu["Name"]?.ToString()?.Trim() ?? "Unknown GPU"
@@ -463,96 +467,76 @@ private DependencyCheck CheckPawnIODriver()
                     }
                     
                     // Computer System Information
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_ComputerSystem", system =>
                     {
-                        var system = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (system != null)
+                        info.Manufacturer = system["Manufacturer"]?.ToString()?.Trim() ?? "Unknown";
+                        info.Model = system["Model"]?.ToString()?.Trim() ?? "Unknown";
+                        info.SystemFamily = system["SystemFamily"]?.ToString()?.Trim() ?? "";
+                        info.SystemSku = system["SystemSKUNumber"]?.ToString()?.Trim() ?? "";
+
+                        // Detect HP Gaming laptops (OMEN and Victus) and HP Spectre
+                        var manufacturer = info.Manufacturer.ToLowerInvariant();
+                        var model = info.Model.ToLowerInvariant();
+                        var isHp = manufacturer.Contains("hp") || manufacturer.Contains("hewlett");
+
+                        // Also check for generic HP motherboard names (replacement cases)
+                        // "Thetiger" is an HP internal codename used on some replaced motherboards
+                        bool hasOmenCodename = model.Contains("thetiger") || model.Contains("dragonfire") ||
+                                               model.Contains("shadowcat") || model.Contains("victusdragon");
+
+                        info.IsHpOmen = isHp && (model.Contains("omen") || hasOmenCodename);
+                        info.IsHpVictus = isHp && model.Contains("victus");
+                        info.IsHpSpectre = isHp && model.Contains("spectre");
+
+                        if (info.IsHpOmen)
                         {
-                            info.Manufacturer = system["Manufacturer"]?.ToString()?.Trim() ?? "Unknown";
-                            info.Model = system["Model"]?.ToString()?.Trim() ?? "Unknown";
-                            info.SystemFamily = system["SystemFamily"]?.ToString()?.Trim() ?? "";
-                            info.SystemSku = system["SystemSKUNumber"]?.ToString()?.Trim() ?? "";
-                            
-                            // Detect HP Gaming laptops (OMEN and Victus) and HP Spectre
-                            var manufacturer = info.Manufacturer.ToLowerInvariant();
-                            var model = info.Model.ToLowerInvariant();
-                            var isHp = manufacturer.Contains("hp") || manufacturer.Contains("hewlett");
-                            
-                            // Also check for generic HP motherboard names (replacement cases)
-                            // "Thetiger" is an HP internal codename used on some replaced motherboards
-                            bool hasOmenCodename = model.Contains("thetiger") || model.Contains("dragonfire") || 
-                                                   model.Contains("shadowcat") || model.Contains("victusdragon");
-                            
-                            info.IsHpOmen = isHp && (model.Contains("omen") || hasOmenCodename);
-                            info.IsHpVictus = isHp && model.Contains("victus");
-                            info.IsHpSpectre = isHp && model.Contains("spectre");
-                            
-                            if (info.IsHpOmen)
-                            {
-                                if (hasOmenCodename && !model.Contains("omen"))
-                                    _logging.Info($"HP OMEN system detected (via codename): {info.Manufacturer} {info.Model}");
-                                else
-                                    _logging.Info($"HP OMEN system detected: {info.Manufacturer} {info.Model}");
-                            }
-                            else if (info.IsHpVictus)
-                                _logging.Info($"HP Victus system detected: {info.Manufacturer} {info.Model}");
-                            else if (info.IsHpSpectre)
-                                _logging.Info($"HP Spectre system detected: {info.Manufacturer} {info.Model}");
-                            else if (isHp)
-                                _logging.Warn($"Non-gaming HP system: {info.Manufacturer} {info.Model}");
+                            if (hasOmenCodename && !model.Contains("omen"))
+                                _logging.Info($"HP OMEN system detected (via codename): {info.Manufacturer} {info.Model}");
                             else
-                                _logging.Warn($"Non-HP system: {info.Manufacturer} {info.Model}");
+                                _logging.Info($"HP OMEN system detected: {info.Manufacturer} {info.Model}");
                         }
-                    }
+                        else if (info.IsHpVictus)
+                            _logging.Info($"HP Victus system detected: {info.Manufacturer} {info.Model}");
+                        else if (info.IsHpSpectre)
+                            _logging.Info($"HP Spectre system detected: {info.Manufacturer} {info.Model}");
+                        else if (isHp)
+                            _logging.Warn($"Non-gaming HP system: {info.Manufacturer} {info.Model}");
+                        else
+                            _logging.Warn($"Non-HP system: {info.Manufacturer} {info.Model}");
+                    });
                     
                     // BIOS Information (for HP BIOS update checking)
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_BIOS"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_BIOS", bios =>
                     {
-                        var bios = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (bios != null)
-                        {
-                            info.BiosVersion = bios["SMBIOSBIOSVersion"]?.ToString()?.Trim() ?? "";
-                            info.BiosDate = bios["ReleaseDate"]?.ToString()?.Trim() ?? "";
-                            info.SerialNumber = bios["SerialNumber"]?.ToString()?.Trim() ?? "";
-                            _logging.Info($"BIOS: {info.BiosVersion} (Released: {info.BiosDate})");
-                        }
-                    }
+                        info.BiosVersion = bios["SMBIOSBIOSVersion"]?.ToString()?.Trim() ?? "";
+                        info.BiosDate = bios["ReleaseDate"]?.ToString()?.Trim() ?? "";
+                        info.SerialNumber = bios["SerialNumber"]?.ToString()?.Trim() ?? "";
+                        _logging.Info($"BIOS: {info.BiosVersion} (Released: {info.BiosDate})");
+                    });
                     
                     // Baseboard Information (ProductId drives OmenCore capability lookup).
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_BaseBoard"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_BaseBoard", baseboard =>
                     {
-                        var baseboard = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (baseboard != null)
-                        {
-                            info.ProductName = baseboard["Product"]?.ToString()?.Trim() ?? "";
-                        }
-                    }
+                        info.ProductName = baseboard["Product"]?.ToString()?.Trim() ?? "";
+                    });
                     
                     // Additional product info from ComputerSystemProduct
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystemProduct"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_ComputerSystemProduct", product =>
                     {
-                        var product = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (product != null)
-                        {
-                            // Some firmware exposes the SKU only through ComputerSystemProduct.
-                            // Prefer Win32_ComputerSystem.SystemSKUNumber when it is present,
-                            // because IdentifyingNumber may be an asset/serial-like identifier.
-                            if (string.IsNullOrEmpty(info.SystemSku))
-                                info.SystemSku = product["SKUNumber"]?.ToString()?.Trim() ?? "";
-                            info.SystemProductIdentifyingNumber = product["IdentifyingNumber"]?.ToString()?.Trim() ?? "";
-                            _logging.Info($"System SKU: {info.SystemSku}; system product identifying number: {info.SystemProductIdentifyingNumber}");
-                        }
-                    }
+                        // Some firmware exposes the SKU only through ComputerSystemProduct.
+                        // Prefer Win32_ComputerSystem.SystemSKUNumber when it is present,
+                        // because IdentifyingNumber may be an asset/serial-like identifier.
+                        if (string.IsNullOrEmpty(info.SystemSku))
+                            info.SystemSku = product["SKUNumber"]?.ToString()?.Trim() ?? "";
+                        info.SystemProductIdentifyingNumber = product["IdentifyingNumber"]?.ToString()?.Trim() ?? "";
+                        _logging.Info($"System SKU: {info.SystemSku}; system product identifying number: {info.SystemProductIdentifyingNumber}");
+                    });
                     
                     // OS Information
-                    using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_OperatingSystem"))
+                    ReadFirstWmiInstance("SELECT * FROM Win32_OperatingSystem", os =>
                     {
-                        var os = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                        if (os != null)
-                        {
-                            info.OsVersion = os["Caption"]?.ToString()?.Trim() ?? "Unknown OS";
-                        }
-                    }
+                        info.OsVersion = os["Caption"]?.ToString()?.Trim() ?? "Unknown OS";
+                    });
                     
                     _logging.Info($"System Info: {info.CpuName}, {info.CpuCores} cores / {info.CpuThreads} threads, {info.RamSizeFormatted}, {info.Gpus.Count} GPU(s)");
                 }
@@ -573,6 +557,20 @@ private DependencyCheck CheckPawnIODriver()
             }
         }
         
+        private static void ReadFirstWmiInstance(string query, Action<ManagementObject> read)
+        {
+            using var searcher = new ManagementObjectSearcher(query);
+            using var results = searcher.Get();
+            bool first = true;
+            foreach (ManagementObject obj in results)
+            {
+                using var instance = obj;
+                if (!first) continue;
+                read(instance);
+                first = false;
+            }
+        }
+
         private string FormatBytes(long bytes)
         {
             if (bytes == 0) return "0 B";

@@ -309,6 +309,7 @@ namespace OmenCore.Services
         {
             if (_creationWatcher != null)
             {
+                _creationWatcher.EventArrived -= OnProcessCreationEvent;
                 try { _creationWatcher.Stop(); } catch { /* best-effort teardown */ }
                 try { _creationWatcher.Dispose(); } catch { /* best-effort teardown */ }
                 _creationWatcher = null;
@@ -316,6 +317,7 @@ namespace OmenCore.Services
 
             if (_deletionWatcher != null)
             {
+                _deletionWatcher.EventArrived -= OnProcessDeletionEvent;
                 try { _deletionWatcher.Stop(); } catch { /* best-effort teardown */ }
                 try { _deletionWatcher.Dispose(); } catch { /* best-effort teardown */ }
                 _deletionWatcher = null;
@@ -542,18 +544,22 @@ namespace OmenCore.Services
                 var query = $"SELECT * FROM Win32_Process WHERE ProcessId = {processId}";
                 using var searcher = new ManagementObjectSearcher(query);
                 using var results = searcher.Get();
+                ProcessInfo? processInfo = null;
 
                 foreach (ManagementObject obj in results)
                 {
-                    return new ProcessInfo
+                    using var process = obj;
+                    processInfo ??= new ProcessInfo
                     {
-                        ProcessName = obj["Name"]?.ToString() ?? string.Empty,
+                        ProcessName = process["Name"]?.ToString() ?? string.Empty,
                         ProcessId = processId,
-                        ExecutablePath = obj["ExecutablePath"]?.ToString() ?? string.Empty,
-                        CommandLine = obj["CommandLine"]?.ToString() ?? string.Empty,
-                        StartTime = ManagementDateTimeConverter.ToDateTime(obj["CreationDate"]?.ToString() ?? string.Empty)
+                        ExecutablePath = process["ExecutablePath"]?.ToString() ?? string.Empty,
+                        CommandLine = process["CommandLine"]?.ToString() ?? string.Empty,
+                        StartTime = ManagementDateTimeConverter.ToDateTime(process["CreationDate"]?.ToString() ?? string.Empty)
                     };
                 }
+
+                return processInfo;
             }
             catch (Exception ex)
             {

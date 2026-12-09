@@ -36,6 +36,7 @@ namespace OmenCore
         private const string SessionMutexName = "OmenCore_SingleInstance_Mutex";
         
         private IServiceProvider? _serviceProvider;
+        private HpWmiBios? _sharedWmiBios;
         private TaskbarIcon? _trayIcon;
         private TrayIconService? _trayIconService;
         private RuntimeStateEngine? _runtimeStateEngine;
@@ -556,7 +557,14 @@ namespace OmenCore
 
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT * FROM Win32_SystemDriver WHERE Name LIKE '%PawnIO%'");
-                return searcher.Get().Count > 0;
+                using var results = searcher.Get();
+                bool found = false;
+                foreach (var obj in results)
+                {
+                    using var driver = obj;
+                    found = true;
+                }
+                return found;
             }
             catch
             {
@@ -578,11 +586,14 @@ namespace OmenCore
                 
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT * FROM Win32_ComputerSystem");
-                
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                string? knownDesktopManufacturer = null;
+                foreach (var obj in results)
                 {
-                    var manufacturer = obj["Manufacturer"]?.ToString() ?? "";
-                    model = obj["Model"]?.ToString() ?? "";
+                    using var system = obj;
+                    if (knownDesktopManufacturer != null) continue;
+                    var manufacturer = system["Manufacturer"]?.ToString() ?? "";
+                    model = system["Model"]?.ToString() ?? "";
                     
                     // Check for HP manufacturer
                     if (manufacturer.Contains("HP", StringComparison.OrdinalIgnoreCase) ||
@@ -598,10 +609,14 @@ namespace OmenCore
                             model.Contains("45L", StringComparison.OrdinalIgnoreCase) ||
                             model.Contains("Obelisk", StringComparison.OrdinalIgnoreCase))
                         {
-                            Logging.Info($"OMEN Desktop detected by model: {manufacturer} {model}");
-                            return true;
+                            knownDesktopManufacturer = manufacturer;
                         }
                     }
+                }
+                if (knownDesktopManufacturer != null)
+                {
+                    Logging.Info($"OMEN Desktop detected by model: {knownDesktopManufacturer} {model}");
+                    return true;
                 }
                 
                 // Only check chassis type for HP systems with OMEN in the model name
@@ -610,21 +625,21 @@ namespace OmenCore
                 {
                     using var chassisSearcher = new System.Management.ManagementObjectSearcher(
                         "SELECT ChassisTypes FROM Win32_SystemEnclosure");
-                    
-                    foreach (var obj in chassisSearcher.Get())
+                    using var chassisResults = chassisSearcher.Get();
+                    ushort? desktopChassis = null;
+                    foreach (var obj in chassisResults)
                     {
-                        if (obj["ChassisTypes"] is ushort[] chassisTypes && chassisTypes.Length > 0)
-                        {
-                            var chassis = chassisTypes[0];
-                            // Desktop chassis types: 3=Desktop, 4=LowProfileDesktop, 5=PizzaBox, 
-                            // 6=MiniTower, 7=Tower, 13=AllInOne, 15=SpaceSaving
-                            if (chassis == 3 || chassis == 4 || chassis == 5 || chassis == 6 || 
-                                chassis == 7 || chassis == 13 || chassis == 15)
-                            {
-                                Logging.Info($"OMEN Desktop detected by chassis type: {chassis} (model: {model})");
-                                return true;
-                            }
-                        }
+                        using var enclosure = obj;
+                        if (desktopChassis != null || enclosure["ChassisTypes"] is not ushort[] { Length: > 0 } chassisTypes)
+                            continue;
+                        // Desktop, LowProfileDesktop, PizzaBox, MiniTower, Tower, AllInOne, SpaceSaving
+                        if (chassisTypes[0] is 3 or 4 or 5 or 6 or 7 or 13 or 15)
+                            desktopChassis = chassisTypes[0];
+                    }
+                    if (desktopChassis != null)
+                    {
+                        Logging.Info($"OMEN Desktop detected by chassis type: {desktopChassis} (model: {model})");
+                        return true;
                     }
                 }
                 
@@ -1241,11 +1256,11 @@ namespace OmenCore
             services.AddSingleton(_ => new OmenKeyService(Logging, Configuration));
             services.AddSingleton(sp => new GameProfileService(Logging, sp.GetRequiredService<ProcessMonitoringService>(), Configuration));
             services.AddSingleton(_ => new RuntimeEcOperationCoordinator(Logging));
-            services.AddSingleton(_ => new HpWmiBios(Logging));
+            services.AddSingleton<HpWmiBios>(_ => _sharedWmiBios = new HpWmiBios(Logging));
             services.AddSingleton(_ => new OghServiceProxy(Logging));
             services.AddSingleton(sp => new ThermalMonitoringService(Logging, sp.GetRequiredService<NotificationService>()));
             services.AddSingleton(_ => new ConflictDetectionService(Logging));
-            services.AddSingleton(_ => new HardwareBringup(Logging, Configuration.Config));
+            services.AddSingleton(sp => new HardwareBringup(Logging, Configuration.Config, sp.GetRequiredService<HpWmiBios>()));
 
             services.AddSingleton<RuntimeStateEngine>();
             services.AddSingleton<MainViewModel>();
@@ -1378,6 +1393,15 @@ namespace OmenCore
             catch (Exception ex)
             {
                 Logging.Warn($"[App] OnExit: MainViewModel.Dispose() failed: {ex.Message}");
+            }
+
+            try
+            {
+                _sharedWmiBios?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logging.Warn($"[App] 释放共享 HpWmiBios 失败: {ex}");
             }
 
             // Backstop. The dispose chain above reaches HardwareWorkerClient only through

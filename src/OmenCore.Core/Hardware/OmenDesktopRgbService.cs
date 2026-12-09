@@ -195,10 +195,14 @@ namespace OmenCore.Hardware
                 try
                 {
                     using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem");
-                    foreach (ManagementObject obj in searcher.Get())
+                    using var results = searcher.Get();
+                    bool desktopDetected = false;
+                    foreach (ManagementObject obj in results)
                     {
-                        var manufacturer = obj["Manufacturer"]?.ToString() ?? "";
-                        var model = obj["Model"]?.ToString() ?? "";
+                        using var system = obj;
+                        if (desktopDetected) continue;
+                        var manufacturer = system["Manufacturer"]?.ToString() ?? "";
+                        var model = system["Model"]?.ToString() ?? "";
 
                         if (manufacturer.Contains("HP", StringComparison.OrdinalIgnoreCase) &&
                             model.Contains("OMEN", StringComparison.OrdinalIgnoreCase))
@@ -206,8 +210,7 @@ namespace OmenCore.Hardware
                             _desktopModel = model;
                             
                             // Check if it's a desktop (not laptop)
-                            var systemType = obj["SystemType"]?.ToString() ?? "";
-                            var pcType = obj["PCSystemType"]?.ToString() ?? "1";
+                            var pcType = system["PCSystemType"]?.ToString() ?? "1";
                             
                             // PCSystemType: 1 = Desktop, 2 = Mobile
                             if (pcType == "1" || model.Contains("45L") || model.Contains("40L") || 
@@ -215,10 +218,11 @@ namespace OmenCore.Hardware
                                 model.Contains("Obelisk"))
                             {
                                 _logging.Info($"OmenDesktopRGB: Detected OMEN desktop: {model}");
-                                return true;
+                                desktopDetected = true;
                             }
                         }
                     }
+                    return desktopDetected;
                 }
                 catch (Exception ex)
                 {
@@ -239,11 +243,13 @@ namespace OmenCore.Hardware
                 try
                 {
                     using var searcher = new ManagementObjectSearcher(HP_WMI_BIOS_NAMESPACE, "SELECT * FROM HPBIOS_BIOSSetting");
+                    using var results = searcher.Get();
                     
                     bool hasRgb = false;
-                    foreach (ManagementObject obj in searcher.Get())
+                    foreach (ManagementObject obj in results)
                     {
-                        var name = obj["Name"]?.ToString() ?? "";
+                        using var setting = obj;
+                        var name = setting["Name"]?.ToString() ?? "";
                         
                         // Look for RGB-related BIOS settings
                         if (name.Contains("RGB", StringComparison.OrdinalIgnoreCase) ||
@@ -343,32 +349,7 @@ namespace OmenCore.Hardware
                     }
                     
                     // Secondary fallback: WMI-based PnP entity detection
-                    using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PnPEntity WHERE DeviceID LIKE '%VID_103C%'");
-                    
-                    foreach (ManagementObject obj in searcher.Get())
-                    {
-                        var deviceId = obj["DeviceID"]?.ToString() ?? "";
-                        var name = obj["Name"]?.ToString() ?? "";
-
-                        foreach (var pid in OMEN_RGB_PIDs)
-                        {
-                            if (deviceId.Contains($"PID_{pid:X4}", StringComparison.OrdinalIgnoreCase))
-                            {
-                                _logging.Info($"OmenDesktopRGB: Found RGB controller via WMI: {name} ({deviceId})");
-                                CreateSignalRgbZones();
-                                return _zones.Count > 0;
-                            }
-                        }
-
-                        // Generic RGB controller detection
-                        if (name.Contains("RGB", StringComparison.OrdinalIgnoreCase) && 
-                            name.Contains("OMEN", StringComparison.OrdinalIgnoreCase))
-                        {
-                            _logging.Info($"OmenDesktopRGB: Found generic OMEN RGB: {name}");
-                            CreateDefaultZones();
-                            return _zones.Count > 0;
-                        }
-                    }
+                    return DetectUsbDeviceViaWmi();
                 }
                 catch (Exception ex)
                 {
@@ -377,6 +358,36 @@ namespace OmenCore.Hardware
 
                 return false;
             });
+        }
+
+        private bool DetectUsbDeviceViaWmi()
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PnPEntity WHERE DeviceID LIKE '%VID_103C%'");
+            using var results = searcher.Get();
+            (string Name, string DeviceId, bool KnownPid)? match = null;
+            foreach (ManagementObject obj in results)
+            {
+                using var device = obj;
+                if (match != null) continue;
+                var deviceId = device["DeviceID"]?.ToString() ?? "";
+                var name = device["Name"]?.ToString() ?? "";
+                bool knownPid = OMEN_RGB_PIDs.Any(pid => deviceId.Contains($"PID_{pid:X4}", StringComparison.OrdinalIgnoreCase));
+                if (knownPid || (name.Contains("RGB", StringComparison.OrdinalIgnoreCase) &&
+                    name.Contains("OMEN", StringComparison.OrdinalIgnoreCase)))
+                    match = (name, deviceId, knownPid);
+            }
+            if (match is not { } selected) return false;
+            if (selected.KnownPid)
+            {
+                _logging.Info($"OmenDesktopRGB: Found RGB controller via WMI: {selected.Name} ({selected.DeviceId})");
+                CreateSignalRgbZones();
+            }
+            else
+            {
+                _logging.Info($"OmenDesktopRGB: Found generic OMEN RGB: {selected.Name}");
+                CreateDefaultZones();
+            }
+            return _zones.Count > 0;
         }
         
         /// <summary>
@@ -1156,12 +1167,12 @@ namespace OmenCore.Hardware
                     // Pack RGB into 32-bit value (0x00RRGGBB)
                     uint rgbValue = (uint)((r << 16) | (g << 8) | b);
                     
-                    var inParams = classInstance.GetMethodParameters("SetBIOSSetting");
+                    using var inParams = classInstance.GetMethodParameters("SetBIOSSetting");
                     inParams["Name"] = $"RGB Zone {zoneId} Color";
                     inParams["Value"] = rgbValue.ToString();
                     inParams["Password"] = "";
 
-                    var outParams = classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
+                    using var outParams = classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
                     var returnValue = outParams?["Return"]?.ToString() ?? "1";
 
                     if (returnValue == "0")
@@ -1194,12 +1205,12 @@ namespace OmenCore.Hardware
                 {
                     using var classInstance = new ManagementClass(HP_WMI_BIOS_NAMESPACE, "HPBIOS_BIOSSettingInterface", null);
                     
-                    var inParams = classInstance.GetMethodParameters("SetBIOSSetting");
+                    using var inParams = classInstance.GetMethodParameters("SetBIOSSetting");
                     inParams["Name"] = $"RGB Zone {zoneId} Mode";
                     inParams["Value"] = ((int)mode).ToString();
                     inParams["Password"] = "";
 
-                    var outParams = classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
+                    using var outParams = classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
                     var returnValue = outParams?["Return"]?.ToString() ?? "1";
 
                     if (returnValue == "0")
@@ -1207,7 +1218,7 @@ namespace OmenCore.Hardware
                         // Also set speed if supported
                         inParams["Name"] = $"RGB Zone {zoneId} Speed";
                         inParams["Value"] = speed.ToString();
-                        classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
+                        using var speedResult = classInstance.InvokeMethod("SetBIOSSetting", inParams, null);
                         
                         return true;
                     }

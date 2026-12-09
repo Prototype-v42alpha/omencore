@@ -23,6 +23,7 @@ namespace OmenCore.Hardware
     public class WmiFanController : IDisposable
     {
         private readonly IHpWmiBios _wmiBios;
+        private readonly bool _ownsWmiBios;
         private readonly IEcAccess? _ecAccess;
 
         /// <summary>
@@ -274,6 +275,7 @@ namespace OmenCore.Hardware
             _skipV1LevelHint = skipV1LevelHint;
             _hwMonitor = hwMonitor;
             _logging = logging;
+            _ownsWmiBios = injectedWmiBios == null;
             _wmiBios = injectedWmiBios ?? new HpWmiBios(logging);
             _ecAccess = ecAccess;
             _ecFanTachometerOffsets = ecFanTachometerOffsets;
@@ -2511,7 +2513,10 @@ namespace OmenCore.Hardware
                 StopCountdownExtension();
                 // Don't restore auto control on exit - preserve user's fan settings
                 // This prevents fans ramping up when user closes app while in Quiet mode
-                _wmiBios.Dispose();
+                if (_ownsWmiBios)
+                {
+                    _wmiBios.Dispose();
+                }
                 _disposed = true;
             }
         }

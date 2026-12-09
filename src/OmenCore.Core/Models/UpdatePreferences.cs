@@ -7,12 +7,14 @@ namespace OmenCore.Models
         /// <summary>
         /// Check for updates when application starts
         /// </summary>
-        public bool CheckOnStartup { get; set; } = true;
+        public bool CheckOnStartup { get; set; } = false;
         
         /// <summary>
         /// Enable automatic periodic update checks
         /// </summary>
-        public bool AutoCheckEnabled { get; set; } = true;
+        public bool AutoCheckEnabled { get; set; } = false;
+
+        public bool AllowUpstreamAutoInstall { get; set; } = false;
         
         /// <summary>
         /// Interval between automatic update checks (in hours)

@@ -189,6 +189,8 @@ namespace OmenCore.Services
         // Debounce timers — prevent rapid activate/deactivate cycling
         private DateTime _thermalAboveThresholdSince = DateTime.MinValue;  // When temp first exceeded threshold
         private DateTime _thermalBelowReleaseSince = DateTime.MinValue;    // When temp first dropped below release
+        private DateTime _lastStaleThermalReleaseWarningUtc = DateTime.MinValue;
+        private const int StaleThermalReleaseWarningIntervalSeconds = 30;
         private const double ThermalActivateDebounceSeconds = 5.0;  // Must stay above threshold for 5s to activate
 
         // 5.0.1 (GitHub #222, #249): the emergency tier fired on a single sample. A Ryzen 8940HX's 2-3 s
@@ -2447,6 +2449,8 @@ namespace OmenCore.Services
             RestoreAutoControlSerialized();
         }
 
+        internal static bool ShouldBlockThermalProtectionRelease(bool cpuTemperatureStale) => cpuTemperatureStale;
+
         private void CheckThermalProtection(double cpuTemp, double gpuTemp)
         {
             if (!_thermalProtectionEnabled || !FanWritesAvailable)
@@ -2469,7 +2473,11 @@ namespace OmenCore.Services
             }
             // If both readings are invalid/zero, no reliable data — skip protection logic
             if (cpuTemp <= 0 && gpuTemp <= 0)
+            {
+                if (ShouldBlockThermalProtectionRelease(_cpuTemperatureStale))
+                    _thermalBelowReleaseSince = DateTime.MinValue;
                 return;
+            }
 
             var maxTemp = Math.Max(cpuTemp, gpuTemp);
             var now = DateTime.UtcNow;
@@ -2607,6 +2615,17 @@ namespace OmenCore.Services
             var releaseThreshold = _thermalProtectionThreshold - ThermalReleaseHysteresis;
             if (_thermalProtectionActive && maxTemp < releaseThreshold)
             {
+                if (ShouldBlockThermalProtectionRelease(_cpuTemperatureStale))
+                {
+                    _thermalBelowReleaseSince = DateTime.MinValue;
+                    if ((now - _lastStaleThermalReleaseWarningUtc).TotalSeconds >= StaleThermalReleaseWarningIntervalSeconds)
+                    {
+                        _lastStaleThermalReleaseWarningUtc = now;
+                        _logging.Warn("[FanService] CPU 温度读数已过期，继续保持热保护风速");
+                    }
+                    return;
+                }
+
                 // Start tracking when temp first dropped below release threshold
                 if (_thermalBelowReleaseSince == DateTime.MinValue)
                 {

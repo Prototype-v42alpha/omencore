@@ -2,6 +2,7 @@ using FluentAssertions;
 using OmenCore.Models;
 using OmenCore.Services;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Xunit;
@@ -11,12 +12,61 @@ namespace OmenCoreApp.Tests.Services
     public class AutoUpdateServiceTests
     {
         [Fact]
+        public async Task DownloadUpdateAsync_BlocksUpstreamDownload_WhenForkProtectionEnabled()
+        {
+            using var logging = new LoggingService();
+            using var service = new AutoUpdateService(logging);
+            service.ConfigureBackgroundChecks(new UpdatePreferences { CheckOnStartup = true });
+            var warnings = new List<string>();
+            logging.LogEmitted += warnings.Add;
+            var releaseUrl = $"https://github.com/{AutoUpdateService.UpstreamRepositorySlug}/releases/download/v9.0.0/";
+            var versionInfo = new VersionInfo
+            {
+                DownloadUrl = releaseUrl + "OmenCoreSetup.exe",
+                Sha256SidecarUrl = releaseUrl + "OmenCoreSetup.exe.sha256",
+                Sha256Hash = new string('A', 64)
+            };
+
+            var result = await service.DownloadUpdateAsync(versionInfo, new CancellationToken(canceled: true));
+
+            service.IsForkOverwriteProtectionActive.Should().BeTrue();
+            result.Should().BeNull();
+            warnings.Should().ContainSingle(message =>
+                message.Contains("[WARN]") && message.Contains("Automatic update download of upstream packages is disabled"));
+        }
+
+        [Fact]
+        public async Task InstallUpdateAsync_BlocksOverwrite_WhenForkProtectionEnabled()
+        {
+            using var logging = new LoggingService();
+            using var service = new AutoUpdateService(logging);
+
+            var result = await service.InstallUpdateAsync("missing-installer.exe");
+
+            result.Success.Should().BeFalse();
+            result.RequiresRestart.Should().BeFalse();
+            result.Message.Should().Contain("Automatic overwrite installation is disabled")
+                .And.Contain("Prototype-v42alpha/omencore");
+        }
+
+        [Theory]
+        [InlineData("https://github.com/theantipopau/omencore/releases/download/v9.0.0/setup.exe", true)]
+        [InlineData("https://API.GitHub.com/repos/TheAntiPopAu/OmenCore/releases/latest", true)]
+        [InlineData(AutoUpdateService.CustomForkRepositoryUrl, false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void IsUpstreamOverwriteUrl_DetectsOfficialUpstreamRepo(string? url, bool expected)
+        {
+            AutoUpdateService.IsUpstreamOverwriteUrl(url).Should().Be(expected);
+        }
+
+        [Fact]
         public async Task DownloadUpdateAsync_WithoutSha256Hash_ReturnsNull()
         {
             // Arrange
             var logging = new LoggingService();
             logging.Initialize();
-            var service = new AutoUpdateService(logging);
+            using var service = new AutoUpdateService(logging) { AllowUpstreamOverwriteInstall = true };
             var versionInfo = new VersionInfo
             {
                 Version = new Version(1, 0, 0),
@@ -38,7 +88,7 @@ namespace OmenCoreApp.Tests.Services
             // Arrange
             var logging = new LoggingService();
             logging.Initialize();
-            var service = new AutoUpdateService(logging);
+            using var service = new AutoUpdateService(logging) { AllowUpstreamOverwriteInstall = true };
             var versionInfo = new VersionInfo
             {
                 Version = new Version(1, 0, 0),

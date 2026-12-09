@@ -201,14 +201,21 @@ namespace OmenCore.Hardware
             {
                 // Check if the hpCpsPubGetSetCommand class exists
                 using var searcher = new ManagementObjectSearcher(WmiNamespace, $"SELECT * FROM {OghCommandClass}");
-                var results = searcher.Get();
-                
+                using var results = searcher.Get();
+                string? interfacePath = null;
                 foreach (ManagementObject obj in results)
                 {
-                    _oghInterface = obj;
+                    using var instance = obj;
+                    interfacePath ??= instance.Path.RelativePath;
+                }
+
+                _oghInterface?.Dispose();
+                _oghInterface = null;
+                if (interfacePath != null)
+                {
+                    _oghInterface = new ManagementObject(new ManagementScope(WmiNamespace), new ManagementPath(interfacePath), null);
                     Status.WmiAvailable = true;
                     _logging?.Info($"  OGH WMI interface found: {OghCommandClass}");
-                    break;
                 }
                 
                 if (Status.WmiAvailable && _oghInterface != null)
@@ -282,7 +289,7 @@ namespace OmenCore.Hardware
             // for other commands. Check if the WMI class exists and responds.
             try
             {
-                var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
+                using var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
                 if (inParams != null)
                 {
                     _logging?.Info("  OGH WMI interface responsive (commands may vary by model)");
@@ -305,11 +312,11 @@ namespace OmenCore.Hardware
                 
             try
             {
-                var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
+                using var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
                 inParams["Command"] = command;
                 inParams["SignIn"] = OGH_SIGNATURE;
                 
-                var outParams = _oghInterface.InvokeMethod("hpCpsPubGetCommand", inParams, null);
+                using var outParams = _oghInterface.InvokeMethod("hpCpsPubGetCommand", inParams, null);
                 
                 if (outParams != null)
                 {
@@ -388,11 +395,11 @@ namespace OmenCore.Hardware
                 
             try
             {
-                var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
+                using var inParams = _oghInterface.GetMethodParameters("hpCpsPubGetCommand");
                 inParams["Command"] = command;
                 inParams["SignIn"] = OGH_SIGNATURE;
                 
-                var outParams = _oghInterface.InvokeMethod("hpCpsPubGetCommand", inParams, null);
+                using var outParams = _oghInterface.InvokeMethod("hpCpsPubGetCommand", inParams, null);
                 
                 if (outParams != null)
                 {
@@ -426,13 +433,13 @@ namespace OmenCore.Hardware
                 
             try
             {
-                var inParams = _oghInterface.GetMethodParameters("hpCpsPubSetCommand");
+                using var inParams = _oghInterface.GetMethodParameters("hpCpsPubSetCommand");
                 inParams["Command"] = command;
                 inParams["SignIn"] = OGH_SIGNATURE;
                 inParams["DataSizeIn"] = (uint)inputData.Length;
                 inParams["hpqBDataIn"] = inputData;
                 
-                var outParams = _oghInterface.InvokeMethod("hpCpsPubSetCommand", inParams, null);
+                using var outParams = _oghInterface.InvokeMethod("hpCpsPubSetCommand", inParams, null);
                 
                 if (outParams != null)
                 {
@@ -861,8 +868,10 @@ namespace OmenCore.Hardware
                     try
                     {
                         using var searcher = new ManagementObjectSearcher($"SELECT * FROM Win32_Service WHERE Name = '{serviceName}'");
-                        foreach (ManagementObject service in searcher.Get())
+                        using var results = searcher.Get();
+                        foreach (ManagementObject obj in results)
                         {
+                            using var service = obj;
                             var state = service["State"]?.ToString();
                             if (state?.Equals("Stopped", StringComparison.OrdinalIgnoreCase) == true)
                             {

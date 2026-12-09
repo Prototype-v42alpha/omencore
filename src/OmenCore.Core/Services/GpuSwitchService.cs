@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Management;
@@ -8,6 +9,7 @@ namespace OmenCore.Services
 {
     public class GpuSwitchService
     {
+        private const string HpBiosNamespace = @"root\HP\InstrumentedBIOS";
         private readonly LoggingService _logging;
         private readonly Hardware.HpWmiBios? _wmiBios;
         private bool _gpuModeSupported = false;
@@ -34,17 +36,14 @@ namespace OmenCore.Services
             try
             {
                 // Only allow GPU switching on HP OMEN systems with confirmed WMI support
-                using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem");
-                var systems = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                
-                if (systems == null)
+                var system = ReadComputerSystem();
+                if (system == null)
                 {
                     _unsupportedReason = "Could not detect system information";
                     return;
                 }
                 
-                var manufacturer = systems["Manufacturer"]?.ToString() ?? "";
-                var model = systems["Model"]?.ToString() ?? "";
+                var (manufacturer, model) = system.Value;
                 
                 if (!manufacturer.Contains("HP", StringComparison.OrdinalIgnoreCase))
                 {
@@ -82,35 +81,54 @@ namespace OmenCore.Services
                 _logging.Error(_unsupportedReason, ex);
             }
         }
+
+        private static (string Manufacturer, string Model)? ReadComputerSystem()
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT Manufacturer, Model FROM Win32_ComputerSystem");
+            using var results = searcher.Get();
+            (string, string)? system = null;
+            foreach (ManagementObject obj in results)
+            {
+                using (obj)
+                {
+                    if (system == null)
+                        system = (obj["Manufacturer"]?.ToString() ?? "", obj["Model"]?.ToString() ?? "");
+                }
+            }
+            return system;
+        }
         
         private bool HasHpGpuModeWmiSupport()
         {
             try
             {
                 // Check for HP BIOS interface that actually supports GPU mode
-                using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM HPBIOS_BIOSSettingInterface");
-                var results = searcher.Get();
-                
-                if (results.Count == 0)
+                if (GetHpBiosInterfacePaths().Count == 0)
                     return false;
                     
                 // Try to enumerate available settings to check for GPU mode support
-                using var enumSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM HPBIOS_BIOSEnumeration");
-                var enumResults = enumSearcher.Get();
+                using var enumSearcher = new ManagementObjectSearcher(HpBiosNamespace, "SELECT * FROM HPBIOS_BIOSEnumeration");
+                using var enumResults = enumSearcher.Get();
+                string? settingName = null;
                 
                 foreach (ManagementObject obj in enumResults)
                 {
-                    var name = obj["Name"]?.ToString() ?? "";
-                    if (name.Contains("GPU", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Graphics", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Optimus", StringComparison.OrdinalIgnoreCase))
+                    using (obj)
                     {
-                        _logging.Info($"Found GPU-related BIOS setting: {name}");
-                        return true;
+                        if (settingName != null) continue;
+                        var name = obj["Name"]?.ToString() ?? "";
+                        if (name.Contains("GPU", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("Graphics", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("Optimus", StringComparison.OrdinalIgnoreCase))
+                        {
+                            settingName = name;
+                        }
                     }
                 }
-                
-                return false;
+                if (settingName == null) return false;
+
+                _logging.Info($"Found GPU-related BIOS setting: {settingName}");
+                return true;
             }
             catch
             {
@@ -289,61 +307,70 @@ namespace OmenCore.Services
             }
         }
 
+        private sealed record VideoController(string Name, string Status, string Availability, bool DisplayActive);
+
+        private static List<VideoController> ReadVideoControllers(string query)
+        {
+            using var searcher = new ManagementObjectSearcher(query);
+            using var results = searcher.Get();
+            var controllers = new List<VideoController>();
+            foreach (ManagementObject gpu in results)
+            {
+                using (gpu)
+                {
+                    controllers.Add(new VideoController(
+                        gpu["Name"]?.ToString() ?? "Unknown",
+                        gpu["Status"]?.ToString() ?? "Unknown",
+                        gpu["Availability"]?.ToString() ?? "Unknown",
+                        IsDisplayActive(gpu)));
+                }
+            }
+            return controllers;
+        }
+
         private GpuSwitchMode? DetectNvidiaOptimusMode()
         {
             try
             {
                 // Check NVIDIA GPU status
-                using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController WHERE Name LIKE '%NVIDIA%'");
-                var nvidiaGpus = searcher.Get().Cast<ManagementObject>().ToList();
+                var nvidiaGpus = ReadVideoControllers("SELECT * FROM Win32_VideoController WHERE Name LIKE '%NVIDIA%'");
 
                 if (nvidiaGpus.Count == 0)
                     return null; // No NVIDIA GPU
 
                 // Check for Intel iGPU - common in hybrid configurations
-                using var intelSearcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController WHERE Name LIKE '%Intel%'");
-                var intelGpus = intelSearcher.Get().Cast<ManagementObject>().ToList();
+                var intelGpus = ReadVideoControllers("SELECT * FROM Win32_VideoController WHERE Name LIKE '%Intel%'");
                 
                 // Also check for AMD iGPU (Radeon Graphics, 610M, 660M, 680M, 740M, 760M, 780M, 880M, 890M, etc.)
                 // These are integrated graphics in AMD Ryzen APUs paired with NVIDIA dGPU in newer OMEN laptops
                 // Common patterns: "AMD Radeon Graphics", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Graphics"
-                using var amdIgpuSearcher = new ManagementObjectSearcher(
+                var amdIgpus = ReadVideoControllers(
                     "SELECT * FROM Win32_VideoController WHERE " +
                     "(Name LIKE '%Radeon%' OR Name LIKE '%AMD%') AND " +
                     "(Name LIKE '%Graphics%' OR Name LIKE '%610M%' OR Name LIKE '%660M%' OR Name LIKE '%680M%' OR " +
                     "Name LIKE '%740M%' OR Name LIKE '%760M%' OR Name LIKE '%780M%' OR Name LIKE '%880M%' OR Name LIKE '%890M%')");
-                var amdIgpus = amdIgpuSearcher.Get().Cast<ManagementObject>().ToList();
                 
                 // Log GPU info for diagnostics
                 foreach (var nvidia in nvidiaGpus)
                 {
-                    var name = nvidia["Name"]?.ToString() ?? "Unknown";
-                    var status = nvidia["Status"]?.ToString() ?? "Unknown";
-                    var availability = nvidia["Availability"]?.ToString() ?? "Unknown";
-                    _logging.Info($"NVIDIA GPU: {name}, Status: {status}, Availability: {availability}");
+                    _logging.Info($"NVIDIA GPU: {nvidia.Name}, Status: {nvidia.Status}, Availability: {nvidia.Availability}");
                 }
                 
                 foreach (var intel in intelGpus)
                 {
-                    var name = intel["Name"]?.ToString() ?? "Unknown";
-                    var status = intel["Status"]?.ToString() ?? "Unknown";
-                    var availability = intel["Availability"]?.ToString() ?? "Unknown";
-                    _logging.Info($"Intel GPU: {name}, Status: {status}, Availability: {availability}");
+                    _logging.Info($"Intel GPU: {intel.Name}, Status: {intel.Status}, Availability: {intel.Availability}");
                 }
                 
                 foreach (var amdIgpu in amdIgpus)
                 {
-                    var name = amdIgpu["Name"]?.ToString() ?? "Unknown";
-                    var status = amdIgpu["Status"]?.ToString() ?? "Unknown";
-                    var availability = amdIgpu["Availability"]?.ToString() ?? "Unknown";
-                    _logging.Info($"AMD iGPU: {name}, Status: {status}, Availability: {availability}");
+                    _logging.Info($"AMD iGPU: {amdIgpu.Name}, Status: {amdIgpu.Status}, Availability: {amdIgpu.Availability}");
                 }
 
                 // If Intel iGPU + NVIDIA dGPU exist, decide based on which adapter is actually driving a display.
                 if (intelGpus.Count > 0 && nvidiaGpus.Count > 0)
                 {
-                    var intelDisplayActive = intelGpus.Any(IsDisplayActive);
-                    var nvidiaDisplayActive = nvidiaGpus.Any(IsDisplayActive);
+                    var intelDisplayActive = intelGpus.Any(gpu => gpu.DisplayActive);
+                    var nvidiaDisplayActive = nvidiaGpus.Any(gpu => gpu.DisplayActive);
 
                     _logging.Info($"Display activity: Intel={(intelDisplayActive ? "Active" : "Inactive")}, NVIDIA={(nvidiaDisplayActive ? "Active" : "Inactive")}");
 
@@ -361,8 +388,8 @@ namespace OmenCore.Services
                 // If AMD iGPU (Radeon 610M, 680M, 780M) + NVIDIA dGPU exist - AMD APU + NVIDIA hybrid setup
                 if (amdIgpus.Count > 0 && nvidiaGpus.Count > 0)
                 {
-                    var amdIgpuDisplayActive = amdIgpus.Any(IsDisplayActive);
-                    var nvidiaDisplayActive = nvidiaGpus.Any(IsDisplayActive);
+                    var amdIgpuDisplayActive = amdIgpus.Any(gpu => gpu.DisplayActive);
+                    var nvidiaDisplayActive = nvidiaGpus.Any(gpu => gpu.DisplayActive);
 
                     _logging.Info($"Display activity: AMD iGPU={(amdIgpuDisplayActive ? "Active" : "Inactive")}, NVIDIA={(nvidiaDisplayActive ? "Active" : "Inactive")}");
 
@@ -392,21 +419,19 @@ namespace OmenCore.Services
             try
             {
                 // Get all AMD GPUs
-                using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController WHERE Name LIKE '%AMD%' OR Name LIKE '%Radeon%'");
-                var amdGpus = searcher.Get().Cast<ManagementObject>().ToList();
+                var amdGpus = ReadVideoControllers("SELECT * FROM Win32_VideoController WHERE Name LIKE '%AMD%' OR Name LIKE '%Radeon%'");
 
                 if (amdGpus.Count == 0)
                     return null;
 
                 // Check for Intel iGPU first (Intel + AMD combo)
-                using var intelSearcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController WHERE Name LIKE '%Intel%'");
-                var intelGpus = intelSearcher.Get().Cast<ManagementObject>().ToList();
+                var intelGpus = ReadVideoControllers("SELECT * FROM Win32_VideoController WHERE Name LIKE '%Intel%'");
 
                 // If Intel + AMD exist, decide based on active display controller.
                 if (intelGpus.Count > 0 && amdGpus.Count > 0)
                 {
-                    var intelDisplayActive = intelGpus.Any(IsDisplayActive);
-                    var amdDisplayActive = amdGpus.Any(IsDisplayActive);
+                    var intelDisplayActive = intelGpus.Any(gpu => gpu.DisplayActive);
+                    var amdDisplayActive = amdGpus.Any(gpu => gpu.DisplayActive);
 
                     _logging.Info($"Display activity: Intel={(intelDisplayActive ? "Active" : "Inactive")}, AMD={(amdDisplayActive ? "Active" : "Inactive")}");
 
@@ -426,13 +451,13 @@ namespace OmenCore.Services
                 
                 var amdIgpus = amdGpus.Where(g => 
                 {
-                    var name = g["Name"]?.ToString() ?? "";
+                    var name = g.Name;
                     return igpuPatterns.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase));
                 }).ToList();
                 
                 var amdDgpus = amdGpus.Where(g => 
                 {
-                    var name = g["Name"]?.ToString() ?? "";
+                    var name = g.Name;
                     return dgpuPatterns.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)) ||
                            (!igpuPatterns.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)) && 
                             name.Contains("Radeon", StringComparison.OrdinalIgnoreCase));
@@ -441,16 +466,14 @@ namespace OmenCore.Services
                 // Log AMD GPU detection for debugging
                 foreach (var gpu in amdGpus)
                 {
-                    var name = gpu["Name"]?.ToString() ?? "Unknown";
-                    var status = gpu["Status"]?.ToString() ?? "Unknown";
                     var isIgpu = amdIgpus.Contains(gpu);
-                    _logging.Info($"AMD GPU: {name}, Status: {status}, Type: {(isIgpu ? "iGPU" : "dGPU")}");
+                    _logging.Info($"AMD GPU: {gpu.Name}, Status: {gpu.Status}, Type: {(isIgpu ? "iGPU" : "dGPU")}");
                 }
                 
                 if (amdIgpus.Count > 0 && amdDgpus.Count > 0)
                 {
-                    var igpuDisplayActive = amdIgpus.Any(IsDisplayActive);
-                    var dgpuDisplayActive = amdDgpus.Any(IsDisplayActive);
+                    var igpuDisplayActive = amdIgpus.Any(gpu => gpu.DisplayActive);
+                    var dgpuDisplayActive = amdDgpus.Any(gpu => gpu.DisplayActive);
                     
                     _logging.Info($"AMD Display activity: iGPU={(igpuDisplayActive ? "Active" : "Inactive")}, dGPU={(dgpuDisplayActive ? "Active" : "Inactive")}");
                     
@@ -476,9 +499,8 @@ namespace OmenCore.Services
         {
             try
             {
-                using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController");
-                var controllers = searcher.Get().Cast<ManagementObject>().ToList();
-                return controllers.Count(IsDisplayActive);
+                var controllers = ReadVideoControllers("SELECT * FROM Win32_VideoController");
+                return controllers.Count(gpu => gpu.DisplayActive);
             }
             catch
             {
@@ -524,55 +546,25 @@ namespace OmenCore.Services
         {
             try
             {
-                // HP-specific WMI namespace for BIOS settings
-                using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM HPBIOS_BIOSSettingInterface");
-                var results = searcher.Get();
-                
-                if (results.Count == 0)
+                var paths = GetHpBiosInterfacePaths();
+                if (paths.Count == 0)
                 {
                     _logging.Warn("HP BIOS WMI interface not found");
                     return false;
                 }
 
-                foreach (ManagementObject obj in results)
+                var modeValue = mode switch
                 {
-                    var modeValue = mode switch
-                    {
-                        GpuSwitchMode.Discrete => "Discrete",
-                        GpuSwitchMode.Integrated => "Integrated",
-                        _ => "Hybrid"
-                    };
+                    GpuSwitchMode.Discrete => "Discrete",
+                    GpuSwitchMode.Integrated => "Integrated",
+                    _ => "Hybrid"
+                };
 
-                    // HP BIOS setting name varies by model - try known names
-                    var settingNames = new[] { "GPU Mode", "Graphics Mode", "Switchable Graphics" };
-                    
-                    foreach (var setting in settingNames)
-                    {
-                        try
-                        {
-                            var inParams = obj.GetMethodParameters("SetBIOSSetting");
-                            inParams["Name"] = setting;
-                            inParams["Value"] = modeValue;
-                            inParams["Password"] = ""; // Most systems don't have BIOS password set
-                            
-                            var outParams = obj.InvokeMethod("SetBIOSSetting", inParams, null);
-                            var returnCode = outParams?["Return"];
-                            
-                            if (returnCode != null && Convert.ToUInt32(returnCode) == 0)
-                            {
-                                _logging.Info($"Successfully set HP BIOS setting '{setting}' to '{modeValue}'");
-                                return true;
-                            }
-                            else
-                            {
-                                _logging.Info($"HP BIOS setting '{setting}' returned code: {returnCode}");
-                            }
-                        }
-                        catch (ManagementException ex)
-                        {
-                            _logging.Info($"HP BIOS setting '{setting}' not available: {ex.Message}");
-                        }
-                    }
+                var scope = new ManagementScope(HpBiosNamespace);
+                foreach (var path in paths)
+                {
+                    using var biosInterface = new ManagementObject(scope, new ManagementPath(path), null);
+                    if (TrySetHpGpuMode(biosInterface, modeValue)) return true;
                 }
 
                 return false;
@@ -582,6 +574,48 @@ namespace OmenCore.Services
                 _logging.Error($"HP WMI GPU mode switch failed: {ex.Message}", ex);
                 return false;
             }
+        }
+
+        private static List<string> GetHpBiosInterfacePaths()
+        {
+            using var searcher = new ManagementObjectSearcher(HpBiosNamespace, "SELECT * FROM HPBIOS_BIOSSettingInterface");
+            using var results = searcher.Get();
+            var paths = new List<string>();
+            foreach (ManagementObject obj in results)
+            {
+                using (obj)
+                {
+                    paths.Add(obj.Path.RelativePath);
+                }
+            }
+            return paths;
+        }
+
+        private bool TrySetHpGpuMode(ManagementObject biosInterface, string modeValue)
+        {
+            foreach (var setting in new[] { "GPU Mode", "Graphics Mode", "Switchable Graphics" })
+            {
+                try
+                {
+                    using var inParams = biosInterface.GetMethodParameters("SetBIOSSetting");
+                    inParams["Name"] = setting;
+                    inParams["Value"] = modeValue;
+                    inParams["Password"] = "";
+                    using var outParams = biosInterface.InvokeMethod("SetBIOSSetting", inParams, null);
+                    var returnCode = outParams?["Return"];
+                    if (returnCode != null && Convert.ToUInt32(returnCode) == 0)
+                    {
+                        _logging.Info($"Successfully set HP BIOS setting '{setting}' to '{modeValue}'");
+                        return true;
+                    }
+                    _logging.Info($"HP BIOS setting '{setting}' returned code: {returnCode}");
+                }
+                catch (ManagementException ex)
+                {
+                    _logging.Info($"HP BIOS setting '{setting}' not available: {ex.Message}");
+                }
+            }
+            return false;
         }
         
         // REMOVED: TrySwitchViaGpuControlPanel - Opening control panels doesn't actually switch modes

@@ -132,12 +132,13 @@ namespace OmenCore.Hardware
             LoggingService? logging = null,
             DeviceCapabilities? capabilities = null,
             int maxFanLevelOverride = 0,
-            bool skipV1LevelHint = false)
+            bool skipV1LevelHint = false,
+            HpWmiBios? wmiBios = null)
         {
             _skipV1LevelHint = skipV1LevelHint;
             _hwMonitor = hwMonitor;
             _libreHwMonitor = hwMonitor as LibreHardwareMonitorImpl; // May be null if using WmiBiosMonitor
-            _wmiBios = new HpWmiBios(logging); // Always available for self-sufficient fallback
+            _wmiBios = wmiBios ?? new HpWmiBios(logging);
             _ecAccess = ecAccess;
             _registerMap = registerMap;
             _logging = logging;
@@ -256,7 +257,7 @@ namespace OmenCore.Hardware
             {
                 ActiveBackend = "Monitoring Only";
                 _logging?.Warn("Desktop fan writes disabled by v3.6.3 safety gate - using monitoring-only fan controller");
-                return new FallbackFanController(_libreHwMonitor, _logging);
+                return new FallbackFanController(_libreHwMonitor, _logging, _wmiBios);
             }
 
             switch (_capabilities!.FanControl)
@@ -297,7 +298,7 @@ namespace OmenCore.Hardware
                     // Return the fallback controller directly without the misleading warning.
                     ActiveBackend = "Monitoring Only";
                     _logging?.Info("Fan control method is MonitoringOnly — skipping backend probes");
-                    return new FallbackFanController(_libreHwMonitor, _logging);
+                    return new FallbackFanController(_libreHwMonitor, _logging, _wmiBios);
             }
             
             // If pre-detected method failed, fall back to auto-detection
@@ -370,7 +371,7 @@ namespace OmenCore.Hardware
             _logging?.Warn("⚠️ No fan control backend available - using monitoring-only mode");
             _logging?.Info("  Sensors will still work, but fan control will be unavailable");
             _logging?.Info("  Please report this configuration on GitHub for potential support");
-            return new FallbackFanController(_libreHwMonitor, _logging);
+            return new FallbackFanController(_libreHwMonitor, _logging, _wmiBios);
         }
 
         /// <summary>
@@ -387,7 +388,7 @@ namespace OmenCore.Hardware
                 if (_oghProxy.IsAvailable)
                 {
                     _logging?.Info($"OGH proxy available - Services: {string.Join(", ", _oghProxy.Status.RunningServices)}");
-                    return new OghFanControllerWrapper(_oghProxy, _libreHwMonitor, _logging);
+                    return new OghFanControllerWrapper(_oghProxy, _libreHwMonitor, _logging, _wmiBios);
                 }
                 
                 // Try starting OGH services if installed but not running
@@ -396,7 +397,7 @@ namespace OmenCore.Hardware
                     _logging?.Info("OGH installed but not running, attempting to start services...");
                     if (_oghProxy.TryStartOghServices() && _oghProxy.IsAvailable)
                     {
-                        return new OghFanControllerWrapper(_oghProxy, _libreHwMonitor, _logging);
+                        return new OghFanControllerWrapper(_oghProxy, _libreHwMonitor, _logging, _wmiBios);
                     }
                 }
             }
@@ -423,6 +424,7 @@ namespace OmenCore.Hardware
                     _logging,
                     _maxFanLevelOverride,
                     _capabilities?.ModelConfig?.MaxFanLevel,
+                    injectedWmiBios: _wmiBios,
                     ecAccess: _ecAccess,
                     strictFanModeReadback: !conservativeWmiProfile,
                     allowV1AutoModeFloorClear: allowV1AutoModeFloorClear,
@@ -487,7 +489,7 @@ namespace OmenCore.Hardware
         public bool VerifyMaxApplied(out string details)
         {
             // Best-effort: check hardware monitor for RPMs or return fallback message
-            var fans = SensorHelper.GetFanSpeeds(_hwMonitor);
+            var fans = SensorHelper.GetFanSpeeds(_hwMonitor, _wmiBios);
             if (fans.Any())
             {
                 details = $"HardwareMonitor RPMs: {string.Join(',', fans.Select(f => f.Rpm))}";
@@ -501,14 +503,16 @@ namespace OmenCore.Hardware
         private readonly LibreHardwareMonitorImpl? _hwMonitor;
         private readonly LoggingService? _logging;
         private readonly HpWmiBios _wmiBios;
+        private readonly bool _ownsWmiBios;
         private bool _disposed;
 
-        public OghFanControllerWrapper(OghServiceProxy proxy, LibreHardwareMonitorImpl? hwMonitor, LoggingService? logging = null)
+        public OghFanControllerWrapper(OghServiceProxy proxy, LibreHardwareMonitorImpl? hwMonitor, LoggingService? logging = null, HpWmiBios? wmiBios = null)
         {
             _proxy = proxy;
             _hwMonitor = hwMonitor;
             _logging = logging;
-            _wmiBios = new HpWmiBios(logging);
+            _ownsWmiBios = wmiBios == null;
+            _wmiBios = wmiBios ?? new HpWmiBios(logging);
         }
 
         public bool IsAvailable => _proxy.IsAvailable;
@@ -621,7 +625,7 @@ namespace OmenCore.Hardware
             // Fall back to sensor helper if OGH didn't provide data
             if (fans.Count == 0)
             {
-                var fanSpeeds = SensorHelper.GetFanSpeeds(_hwMonitor);
+                var fanSpeeds = SensorHelper.GetFanSpeeds(_hwMonitor, _wmiBios);
                 int index = 0;
                 foreach (var (name, rpm) in fanSpeeds)
                 {
@@ -630,7 +634,7 @@ namespace OmenCore.Hardware
                         Name = name,
                         SpeedRpm = (int)rpm,
                         DutyCyclePercent = 0, // Unknown from HW monitor
-                        Temperature = index == 0 ? SensorHelper.GetCpuTemperature(_hwMonitor) : SensorHelper.GetGpuTemperature(_hwMonitor)
+                        Temperature = index == 0 ? SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios) : SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios)
                     });
                     index++;
                 }
@@ -646,8 +650,8 @@ namespace OmenCore.Hardware
                     if (rpms.HasValue)
                     {
                         var (cpuRpm, gpuRpm) = rpms.Value;
-                        var cpuTemp = SensorHelper.GetCpuTemperature(_hwMonitor);
-                        var gpuTemp = SensorHelper.GetGpuTemperature(_hwMonitor);
+                        var cpuTemp = SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios);
+                        var gpuTemp = SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios);
 
                         fans.Add(new FanTelemetry
                         {
@@ -673,8 +677,8 @@ namespace OmenCore.Hardware
                             var (fan1Level, fan2Level) = levels.Value;
                             int cpuRpm = fan1Level * 100;
                             int gpuRpm = fan2Level * 100;
-                            var cpuTemp = SensorHelper.GetCpuTemperature(_hwMonitor);
-                            var gpuTemp = SensorHelper.GetGpuTemperature(_hwMonitor);
+                            var cpuTemp = SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios);
+                            var gpuTemp = SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios);
 
                             fans.Add(new FanTelemetry
                             {
@@ -703,8 +707,8 @@ namespace OmenCore.Hardware
             // Ensure we have at least placeholder entries
             if (fans.Count == 0)
             {
-                fans.Add(new FanTelemetry { Name = "CPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetCpuTemperature(_hwMonitor) });
-                fans.Add(new FanTelemetry { Name = "GPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetGpuTemperature(_hwMonitor) });
+                fans.Add(new FanTelemetry { Name = "CPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios) });
+                fans.Add(new FanTelemetry { Name = "GPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios) });
             }
             
             return fans;
@@ -771,7 +775,10 @@ namespace OmenCore.Hardware
             if (!_disposed)
             {
                 // Don't dispose proxy - it may be shared
-                _wmiBios.Dispose();
+                if (_ownsWmiBios)
+                {
+                    _wmiBios.Dispose();
+                }
                 _disposed = true;
             }
         }
@@ -1113,10 +1120,13 @@ namespace OmenCore.Hardware
         private readonly LibreHardwareMonitorImpl? _hwMonitor;
         private readonly LoggingService? _logging;
 
-        public FallbackFanController(LibreHardwareMonitorImpl? hwMonitor, LoggingService? logging = null)
+        private readonly HpWmiBios? _wmiBios;
+
+        public FallbackFanController(LibreHardwareMonitorImpl? hwMonitor, LoggingService? logging = null, HpWmiBios? wmiBios = null)
         {
             _hwMonitor = hwMonitor;
             _logging = logging;
+            _wmiBios = wmiBios;
         }
 
         public bool IsAvailable => false;
@@ -1170,7 +1180,7 @@ namespace OmenCore.Hardware
             var fans = new List<FanTelemetry>();
 
             // Get fan speeds from hardware monitor (with WMI BIOS fallback)
-            var fanSpeeds = SensorHelper.GetFanSpeeds(_hwMonitor);
+            var fanSpeeds = SensorHelper.GetFanSpeeds(_hwMonitor, _wmiBios);
             int index = 0;
 
             foreach (var (name, rpm) in fanSpeeds)
@@ -1180,7 +1190,7 @@ namespace OmenCore.Hardware
                     Name = name,
                     SpeedRpm = (int)rpm,
                     DutyCyclePercent = EstimateDutyFromRpm((int)rpm),
-                    Temperature = index == 0 ? SensorHelper.GetCpuTemperature(_hwMonitor) : SensorHelper.GetGpuTemperature(_hwMonitor)
+                    Temperature = index == 0 ? SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios) : SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios)
                 });
                 index++;
             }
@@ -1188,8 +1198,8 @@ namespace OmenCore.Hardware
             // Fallback if no fans detected
             if (fans.Count == 0)
             {
-                fans.Add(new FanTelemetry { Name = "CPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetCpuTemperature(_hwMonitor) });
-                fans.Add(new FanTelemetry { Name = "GPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetGpuTemperature(_hwMonitor) });
+                fans.Add(new FanTelemetry { Name = "CPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetCpuTemperature(_hwMonitor, _wmiBios) });
+                fans.Add(new FanTelemetry { Name = "GPU Fan", SpeedRpm = 0, DutyCyclePercent = 0, Temperature = SensorHelper.GetGpuTemperature(_hwMonitor, _wmiBios) });
             }
 
             return fans;
@@ -1242,7 +1252,7 @@ namespace OmenCore.Hardware
         /// <summary>
         /// Get fan speeds from LibreHardwareMonitor or WMI BIOS fallback.
         /// </summary>
-        public static IEnumerable<(string Name, double Rpm)> GetFanSpeeds(LibreHardwareMonitorImpl? libreHw)
+        public static IEnumerable<(string Name, double Rpm)> GetFanSpeeds(LibreHardwareMonitorImpl? libreHw, HpWmiBios? wmiBios)
         {
             // Try LibreHardwareMonitor first
             if (libreHw != null)
@@ -1259,7 +1269,7 @@ namespace OmenCore.Hardware
             }
             
             // Fall back to WMI BIOS
-            var rpms = WmiBios.GetFanRpmDirect();
+            var rpms = (wmiBios ?? WmiBios).GetFanRpmDirect();
             var result = new List<(string, double)>();
             
             if (rpms.HasValue)
@@ -1278,7 +1288,7 @@ namespace OmenCore.Hardware
         /// <summary>
         /// Get CPU temperature from LibreHardwareMonitor or WMI BIOS fallback.
         /// </summary>
-        public static double GetCpuTemperature(LibreHardwareMonitorImpl? libreHw)
+        public static double GetCpuTemperature(LibreHardwareMonitorImpl? libreHw, HpWmiBios? wmiBios)
         {
             if (libreHw != null)
             {
@@ -1292,13 +1302,13 @@ namespace OmenCore.Hardware
                 }
             }
             
-            return WmiBios.GetTemperature() ?? 0;
+            return (wmiBios ?? WmiBios).GetTemperature() ?? 0;
         }
         
         /// <summary>
         /// Get GPU temperature from LibreHardwareMonitor or WMI BIOS fallback.
         /// </summary>
-        public static double GetGpuTemperature(LibreHardwareMonitorImpl? libreHw)
+        public static double GetGpuTemperature(LibreHardwareMonitorImpl? libreHw, HpWmiBios? wmiBios)
         {
             if (libreHw != null)
             {
@@ -1312,7 +1322,7 @@ namespace OmenCore.Hardware
                 }
             }
             
-            return WmiBios.GetGpuTemperature() ?? 0;
+            return (wmiBios ?? WmiBios).GetGpuTemperature() ?? 0;
         }
     }
 }

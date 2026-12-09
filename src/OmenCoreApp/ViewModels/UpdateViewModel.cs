@@ -37,6 +37,8 @@ namespace OmenCore.ViewModels
         private string _updateDownloadStatus = string.Empty;
         private bool _updateInstallBlocked;
         private const string LatestVersionMessage = "You are running the latest version.";
+        private const string ForkProtectionNoticeChinese = "（仅提示：自定义 Fork 已禁用自动覆盖更新）";
+        private const string ForkProtectionNotice = " (Notify-only: auto-overwrite disabled on custom fork)";
         private string _appVersionLabel = "v0.0.0";
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -180,10 +182,8 @@ namespace OmenCore.ViewModels
                         return;
                     }
 
-                    _availableUpdate = result.LatestVersion;
-                    _updateInstallBlocked = false;
-                    UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateAvailable), _availableUpdate.VersionString, AppVersionLabel);
-                    UpdateBannerVisible = true;
+                    var message = Strings.Format(nameof(Strings.CsVmCore_UpdateAvailable), result.LatestVersion.VersionString, AppVersionLabel);
+                    ShowAvailableUpdate(result.LatestVersion, message);
                 }
                 else
                 {
@@ -232,6 +232,13 @@ namespace OmenCore.ViewModels
 
         private async Task InstallUpdateAsync()
         {
+            if (_autoUpdateService.IsForkOverwriteProtectionActive)
+            {
+                _updateInstallBlocked = true;
+                RefreshUpdateCommands();
+                return;
+            }
+
             if (_availableUpdate == null)
             {
                 return;
@@ -325,14 +332,25 @@ namespace OmenCore.ViewModels
             {
                 if (result.UpdateAvailable && result.LatestVersion != null)
                 {
-                    _availableUpdate = result.LatestVersion;
-                    _updateInstallBlocked = false;
-                    UpdateBannerVisible = true;
-                    UpdateBannerMessage = Strings.Format(nameof(Strings.CsVmCore_UpdateVersionAvailable), result.LatestVersion.VersionString);
+                    var message = Strings.Format(nameof(Strings.CsVmCore_UpdateVersionAvailable), result.LatestVersion.VersionString);
+                    ShowAvailableUpdate(result.LatestVersion, message);
                     _logging.Info($"Background check found update: v{result.LatestVersion.VersionString}");
                     RefreshUpdateCommands();
                 }
             });
+        }
+
+        private void ShowAvailableUpdate(VersionInfo version, string message)
+        {
+            _availableUpdate = version;
+            _updateInstallBlocked = _autoUpdateService.IsForkOverwriteProtectionActive;
+            if (_updateInstallBlocked)
+            {
+                message += Strings.IsChineseUi() ? ForkProtectionNoticeChinese : ForkProtectionNotice;
+            }
+
+            UpdateBannerMessage = message;
+            UpdateBannerVisible = true;
         }
 
         private static string FormatTimeSpan(TimeSpan span)

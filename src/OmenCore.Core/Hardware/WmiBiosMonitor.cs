@@ -33,9 +33,11 @@ namespace OmenCore.Hardware
     {
         private readonly LoggingService? _logging;
         private readonly HpWmiBios _wmiBios;
+        private readonly bool _ownsWmiBios;
         private readonly NvapiService? _nvapi;
         private readonly PawnIOMsrAccess? _msrAccess;
         private readonly string _systemModel;
+        private readonly string _baseBoardProduct;
         private readonly bool _preferWorkerCpuTempForModel;
         private readonly bool _workerBackedCpuTempOverrideEnabled;
         private bool _disposed;
@@ -117,7 +119,8 @@ namespace OmenCore.Hardware
         private const int CpuAuthorityMismatchConfirmReadings = 2;
         private const int CpuFallbackHoldSeconds = 120;
         private const double MaxAcpiDeltaFromWmiC = 18.0;
-        private const int CpuFallbackReadTimeoutMs = 500;
+        private const int CpuFallbackReadTimeoutMs = 1500;
+        private const int CpuFallbackConsecutiveTimeoutsBeforeCooldown = 3;
         private const int CpuFallbackReadBaseCooldownSeconds = 30;
         private const int CpuFallbackReadCooldownSeconds = CpuFallbackReadBaseCooldownSeconds;
         private const int CpuFallbackReadMaxCooldownSeconds = 300;
@@ -129,6 +132,8 @@ namespace OmenCore.Hardware
         private double _lastWorkerCpuTempReading;
         private DateTime _lastWorkerCpuTempReadingUtc = DateTime.MinValue;
         private int _cpuFallbackTimeoutStreak;
+        private Task<double>? _inFlightCpuFallbackTask;
+        private bool _workerCpuTempUnavailable;
         private int _cpuAuthorityMismatchConsecutiveReadings;
         private string _cpuTemperatureAuthoritySource = "WMI BIOS";
         private string _cpuTemperatureAuthorityReason = "Startup default";
@@ -315,6 +320,7 @@ namespace OmenCore.Hardware
         }
 
         public string CpuTemperatureAuthoritySource => _cpuTemperatureAuthoritySource;
+        internal HpWmiBios WmiBios => _wmiBios;
 
         public string CpuTemperatureAuthorityReason => _cpuTemperatureAuthorityReason;
 
@@ -328,14 +334,17 @@ namespace OmenCore.Hardware
         /// <param name="logging">Logging service</param>
         /// <param name="nvapi">Optional NVAPI service for GPU metrics (load, clocks, VRAM, power)</param>
         /// <param name="msrAccess">Optional PawnIO MSR access for CPU throttling detection</param>
-        public WmiBiosMonitor(LoggingService? logging = null, NvapiService? nvapi = null, PawnIOMsrAccess? msrAccess = null)
+        /// <param name="wmiBios">共享的 BIOS 接口</param>
+        public WmiBiosMonitor(LoggingService? logging = null, NvapiService? nvapi = null, PawnIOMsrAccess? msrAccess = null, HpWmiBios? wmiBios = null)
         {
             _logging = logging;
-            _wmiBios = new HpWmiBios(logging);
+            _ownsWmiBios = wmiBios == null;
+            _wmiBios = wmiBios ?? new HpWmiBios(logging);
             _nvapi = nvapi;
             _msrAccess = msrAccess;
             _systemModel = GetSystemModel();
-            _preferWorkerCpuTempForModel = ShouldPreferWorkerCpuTemp(_systemModel);
+            _baseBoardProduct = GetBaseBoardProduct();
+            _preferWorkerCpuTempForModel = ShouldPreferWorkerCpuTempForHardware(_systemModel, _baseBoardProduct);
             // For models where WMI BIOS reports coarse/slow-updating CPU temps (e.g. 17-ck2xxx),
             // always use the LHM-backed temp source — either via the worker process when available,
             // or in-process LibreHardwareMonitor when the worker isn't found.
@@ -1168,7 +1177,9 @@ namespace OmenCore.Hardware
         
         private MonitoringSample BuildSampleFromCache()
         {
-            var cpuTempState = GetTemperatureState(_cachedCpuTemp, IsServedCpuTempFrozen(_cpuTempFrozen, _cpuTemperatureAuthoritySource), false);
+            var cpuTempState = _workerCpuTempUnavailable
+                ? TelemetryDataState.Stale
+                : GetTemperatureState(_cachedCpuTemp, IsServedCpuTempFrozen(_cpuTempFrozen, _cpuTemperatureAuthoritySource), false);
             var gpuTempState = _gpuInactive
                 ? TelemetryDataState.Inactive
                 : GetTemperatureState(_cachedGpuTemp, _gpuTempFrozen, false);
@@ -1245,210 +1256,177 @@ namespace OmenCore.Hardware
 
         private bool TryApplyCpuTemperatureFallback()
         {
+            var nowUtc = DateTime.UtcNow;
+            if (nowUtc < _cpuFallbackReadDisabledUntilUtc)
+            {
+                return TryReuseLastWorkerCpuTemperature(nowUtc, "worker CPU fallback cooldown active");
+            }
+
             bool lowAndLoaded = _cachedCpuTemp <= ImplausiblyLowCpuTempThresholdC &&
                                 _cachedCpuLoad >= CpuLoadThresholdForLowTempFallbackPercent;
             bool lowAndHighPower = _cachedCpuTemp <= ImplausiblyLowCpuTempThresholdC &&
                                    _cachedCpuPowerWatts >= CpuPowerThresholdForLowTempFallbackWatts;
-            bool fallbackHoldActive = DateTime.UtcNow < _cpuFallbackHoldUntilUtc;
-            var nowUtc = DateTime.UtcNow;
-            if (nowUtc < _cpuFallbackReadDisabledUntilUtc)
-            {
-                if (TryReuseLastWorkerCpuTemperature(nowUtc, "worker CPU fallback cooldown active"))
-                {
-                    return true;
-                }
-
-                return false;
-            }
-
-            bool shouldFallback = _workerBackedCpuTempOverrideEnabled ||
-                                  _cpuTempFrozen ||
-                                  lowAndLoaded ||
-                                  lowAndHighPower ||
-                                  fallbackHoldActive;
-
+            bool holdFallback = _cpuTempFrozen || lowAndLoaded || lowAndHighPower;
+            bool shouldFallback = _workerBackedCpuTempOverrideEnabled || holdFallback || nowUtc < _cpuFallbackHoldUntilUtc;
             bool suspectAuthorityMismatch = _cachedCpuTemp > 0 &&
                                             _cachedCpuTemp <= ImplausiblyLowCpuTempThresholdC &&
                                             (_cachedCpuLoad >= CpuLoadThresholdForAuthorityMismatchPercent ||
                                              _cachedCpuPowerWatts >= CpuPowerThresholdForAuthorityMismatchWatts);
-
-            double preReadFallbackCpuTemp = 0;
-            bool havePreReadFallbackCpuTemp = false;
-
-            if (!shouldFallback && suspectAuthorityMismatch)
-            {
-                var mismatchMonitor = EnsureTempFallbackMonitor();
-                if (mismatchMonitor != null)
-                {
-                    try
-                    {
-                        var mismatchTask = Task.Run(() => mismatchMonitor.GetCpuTemperature());
-                        if (mismatchTask.Wait(TimeSpan.FromMilliseconds(CpuFallbackReadTimeoutMs)))
-                        {
-                            var candidate = mismatchTask.GetAwaiter().GetResult();
-                            if (candidate > 0 && candidate < 110)
-                            {
-                                havePreReadFallbackCpuTemp = true;
-                                preReadFallbackCpuTemp = candidate;
-
-                                bool largeAuthorityGap =
-                                    candidate >= CpuAuthorityMismatchFallbackMinTempC &&
-                                    (candidate - _cachedCpuTemp) >= CpuAuthorityMismatchDeltaThresholdC;
-
-                                if (largeAuthorityGap)
-                                {
-                                    _cpuAuthorityMismatchConsecutiveReadings++;
-                                    if (_cpuAuthorityMismatchConsecutiveReadings >= CpuAuthorityMismatchConfirmReadings)
-                                    {
-                                        shouldFallback = true;
-                                    }
-                                }
-                                else
-                                {
-                                    _cpuAuthorityMismatchConsecutiveReadings = 0;
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logging?.Debug($"[WmiBiosMonitor] CPU authority mismatch probe failed: {ex.Message}");
-                    }
-                }
-            }
-            else if (!suspectAuthorityMismatch)
+            if (!suspectAuthorityMismatch)
             {
                 _cpuAuthorityMismatchConsecutiveReadings = 0;
             }
 
+            if (!shouldFallback && !suspectAuthorityMismatch)
+            {
+                return false;
+            }
+
+            var fallbackCpuTemp = ReadWorkerCpuTemperature();
+            if (!(fallbackCpuTemp > 0 && fallbackCpuTemp < 110))
+            {
+                return TryReuseLastWorkerCpuTemperature(DateTime.UtcNow, "worker CPU read returned no usable value");
+            }
+
+            _workerCpuTempUnavailable = false;
+            _workerCpuTempReuseLogged = false;
+            _lastWorkerCpuTempReading = fallbackCpuTemp;
+            _lastWorkerCpuTempReadingUtc = DateTime.UtcNow;
             if (!shouldFallback)
             {
-                return false;
+                bool largeAuthorityGap = fallbackCpuTemp >= CpuAuthorityMismatchFallbackMinTempC &&
+                    fallbackCpuTemp - _cachedCpuTemp >= CpuAuthorityMismatchDeltaThresholdC;
+                _cpuAuthorityMismatchConsecutiveReadings = largeAuthorityGap ? _cpuAuthorityMismatchConsecutiveReadings + 1 : 0;
+                shouldFallback = _cpuAuthorityMismatchConsecutiveReadings >= CpuAuthorityMismatchConfirmReadings;
             }
 
-            var fallbackMonitor = EnsureTempFallbackMonitor();
-            if (fallbackMonitor == null)
+            if (!shouldFallback || (!_workerBackedCpuTempOverrideEnabled && _cachedCpuTemp > 0 &&
+                Math.Abs(fallbackCpuTemp - _cachedCpuTemp) < 1.0))
             {
                 return false;
             }
 
+            ApplyWorkerCpuTemperature(fallbackCpuTemp, holdFallback);
+            return true;
+        }
+
+        private double ReadWorkerCpuTemperature()
+        {
+            if (_inFlightCpuFallbackTask == null)
+            {
+                var monitor = EnsureTempFallbackMonitor();
+                if (monitor == null) return 0;
+                _inFlightCpuFallbackTask = Task.Run(() => monitor.GetCpuTemperature());
+            }
+
+            var task = _inFlightCpuFallbackTask;
+            bool timedOut = false;
             try
             {
-                var fallbackTask = Task.Run(() => fallbackMonitor.GetCpuTemperature());
-                if (!fallbackTask.Wait(TimeSpan.FromMilliseconds(CpuFallbackReadTimeoutMs)))
+                timedOut = !task.Wait(TimeSpan.FromMilliseconds(CpuFallbackReadTimeoutMs));
+                if (timedOut)
                 {
-                    _cpuFallbackTimeoutStreak++;
-                    var cooldownSeconds = CalculateCpuFallbackReadCooldownSeconds(_cpuFallbackTimeoutStreak);
-                    _cpuFallbackReadDisabledUntilUtc = DateTime.UtcNow.AddSeconds(cooldownSeconds);
-                    if (!_cpuFallbackTimeoutLogged)
-                    {
-                        _logging?.Warn($"[WmiBiosMonitor] CPU temp fallback timed out after {CpuFallbackReadTimeoutMs}ms — disabling fallback for {cooldownSeconds}s to keep monitoring responsive");
-                        _cpuFallbackTimeoutLogged = true;
-                    }
-
-                    if (TryReuseLastWorkerCpuTemperature(DateTime.UtcNow, $"worker CPU read timed out after {CpuFallbackReadTimeoutMs}ms"))
-                    {
-                        return true;
-                    }
-
-                    return false;
+                    RegisterCpuFallbackTimeout();
+                    return 0;
                 }
 
-                double fallbackCpuTemp = fallbackTask.GetAwaiter().GetResult();
-                if (!havePreReadFallbackCpuTemp)
-                {
-                    preReadFallbackCpuTemp = fallbackCpuTemp;
-                    havePreReadFallbackCpuTemp = fallbackCpuTemp > 0 && fallbackCpuTemp < 110;
-                }
-                if (fallbackCpuTemp > 0 && fallbackCpuTemp < 110)
-                {
-                    _cpuFallbackTimeoutLogged = false;
-                    _workerCpuTempReuseLogged = false;
-                    _cpuFallbackTimeoutStreak = 0;
-                    _cpuFallbackReadDisabledUntilUtc = DateTime.MinValue;
-                    _lastWorkerCpuTempReading = fallbackCpuTemp;
-                    _lastWorkerCpuTempReadingUtc = DateTime.UtcNow;
-
-                    bool shouldApplyFallback = _workerBackedCpuTempOverrideEnabled ||
-                                               _cachedCpuTemp <= 0 ||
-                                               Math.Abs(fallbackCpuTemp - _cachedCpuTemp) >= 1.0;
-
-                    if (shouldApplyFallback)
-                    {
-                        double previous = _cachedCpuTemp;
-                        _cachedCpuTemp = fallbackCpuTemp;
-                        _lastCpuTempReading = fallbackCpuTemp;
-
-                        if (lowAndLoaded || lowAndHighPower || _cpuTempFrozen)
-                        {
-                            _cpuFallbackHoldUntilUtc = DateTime.UtcNow.AddSeconds(CpuFallbackHoldSeconds);
-                        }
-
-                        if (_workerBackedCpuTempOverrideEnabled && !_modelCpuTempPreferenceLogged)
-                        {
-                            _logging?.Info($"[WmiBiosMonitor] CPU temp source override active for model '{_systemModel}': using worker sensor ({fallbackCpuTemp:F1}°C)");
-                            _modelCpuTempPreferenceLogged = true;
-                        }
-                        else if (!_cpuTempFallbackLogged)
-                        {
-                            _logging?.Warn($"[WmiBiosMonitor] CPU temp fallback active: WMI/ACPI reading looked invalid ({previous:F1}°C), using LibreHardwareMonitor ({fallbackCpuTemp:F1}°C)");
-                            _cpuTempFallbackLogged = true;
-                        }
-
-                        var fallbackAuthoritySource = GetCpuFallbackAuthoritySource(_workerBackedCpuTempOverrideEnabled);
-                        if (_workerBackedCpuTempOverrideEnabled)
-                        {
-                            // Deliberate, model-specific configuration choice, not a
-                            // noise-driven signal decision - takes effect immediately rather
-                            // than waiting for confirm readings.
-                            SetCpuTemperatureAuthority(fallbackAuthoritySource, $"Model override active for '{_systemModel}'");
-                        }
-                        else
-                        {
-                            var fallbackAuthorityReason = $"WMI/ACPI authority rejected ({previous:F1}C) vs fallback ({fallbackCpuTemp:F1}C), load={_cachedCpuLoad:F0}%, power={_cachedCpuPowerWatts:F1}W";
-                            RequestCpuTemperatureAuthority(fallbackAuthoritySource, fallbackAuthorityReason);
-                        }
-
-                        if (_cpuAuthorityMismatchConsecutiveReadings >= CpuAuthorityMismatchConfirmReadings)
-                        {
-                            SetCpuTemperatureAuthority(
-                                "LHM Fallback",
-                                $"Authority mismatch confirmed ({_cpuAuthorityMismatchConsecutiveReadings} reads): WMI {previous:F1}C vs fallback {preReadFallbackCpuTemp:F1}C");
-                        }
-
-                        return true;
-                    }
-                }
+                return task.GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
-                _logging?.Debug($"[WmiBiosMonitor] CPU temp fallback read failed: {ex.Message}");
+                _logging?.Debug($"[WmiBiosMonitor] 读取 worker CPU 温度失败: {ex.Message}");
+                return 0;
+            }
+            finally
+            {
+                if (!timedOut)
+                {
+                    _inFlightCpuFallbackTask = null;
+                    _cpuFallbackTimeoutStreak = 0;
+                    _cpuFallbackTimeoutLogged = false;
+                    _cpuFallbackReadDisabledUntilUtc = DateTime.MinValue;
+                }
+            }
+        }
+
+        private void RegisterCpuFallbackTimeout()
+        {
+            _cpuFallbackTimeoutStreak++;
+            var cooldownSeconds = CalculateEffectiveFallbackCooldownSeconds(_cpuFallbackTimeoutStreak);
+            if (cooldownSeconds == 0) return;
+
+            _cpuFallbackReadDisabledUntilUtc = DateTime.UtcNow.AddSeconds(cooldownSeconds);
+            if (!_cpuFallbackTimeoutLogged)
+            {
+                _logging?.Warn($"[WmiBiosMonitor] worker CPU 温度读取连续超时，{cooldownSeconds} 秒后重试");
+                _cpuFallbackTimeoutLogged = true;
+            }
+        }
+
+        private void ApplyWorkerCpuTemperature(double fallbackCpuTemp, bool holdFallback)
+        {
+            double previous = _cachedCpuTemp;
+            _cachedCpuTemp = fallbackCpuTemp;
+            _lastCpuTempReading = fallbackCpuTemp;
+            if (holdFallback)
+            {
+                _cpuFallbackHoldUntilUtc = DateTime.UtcNow.AddSeconds(CpuFallbackHoldSeconds);
             }
 
-            // No usable worker reading this tick. On override models keep the last good one (if recent) rather than
-            // handing authority back to the WMI value the override exists to avoid (#274).
-            return TryReuseLastWorkerCpuTemperature(DateTime.UtcNow, "worker CPU read returned no usable value");
+            var source = GetCpuFallbackAuthoritySource(_workerBackedCpuTempOverrideEnabled);
+            LogWorkerCpuTemperature(previous, fallbackCpuTemp);
+            if (_workerBackedCpuTempOverrideEnabled)
+            {
+                SetCpuTemperatureAuthority(source, $"机型 '{_systemModel}' 优先使用 worker 温度");
+            }
+            else if (_cpuAuthorityMismatchConsecutiveReadings >= CpuAuthorityMismatchConfirmReadings)
+            {
+                SetCpuTemperatureAuthority(source, $"已确认温差（{_cpuAuthorityMismatchConsecutiveReadings} 次）：WMI {previous:F1}°C，worker {fallbackCpuTemp:F1}°C");
+            }
+            else
+            {
+                RequestCpuTemperatureAuthority(source, $"WMI/ACPI {previous:F1}°C，worker {fallbackCpuTemp:F1}°C，负载 {_cachedCpuLoad:F0}%，功耗 {_cachedCpuPowerWatts:F1}W");
+            }
+        }
+
+        private void LogWorkerCpuTemperature(double previous, double fallbackCpuTemp)
+        {
+            if (_workerBackedCpuTempOverrideEnabled && !_modelCpuTempPreferenceLogged)
+            {
+                _logging?.Info($"[WmiBiosMonitor] 机型 '{_systemModel}' 优先使用 worker CPU 温度（{fallbackCpuTemp:F1}°C）");
+                _modelCpuTempPreferenceLogged = true;
+            }
+            else if (!_cpuTempFallbackLogged)
+            {
+                _logging?.Warn($"[WmiBiosMonitor] WMI/ACPI CPU 温度异常（{previous:F1}°C），使用 LibreHardwareMonitor（{fallbackCpuTemp:F1}°C）");
+                _cpuTempFallbackLogged = true;
+            }
         }
 
         private bool TryReuseLastWorkerCpuTemperature(DateTime nowUtc, string reason)
         {
-            if (!_workerBackedCpuTempOverrideEnabled ||
-                !IsRecentWorkerCpuTemperatureUsable(_lastWorkerCpuTempReading, _lastWorkerCpuTempReadingUtc, nowUtc))
+            bool canReuse = _workerBackedCpuTempOverrideEnabled || nowUtc < _cpuFallbackHoldUntilUtc ||
+                _cpuTemperatureAuthoritySource is "LHM Fallback" or "LHM Worker Override";
+            if (!canReuse || !IsRecentWorkerCpuTemperatureUsable(_lastWorkerCpuTempReading, _lastWorkerCpuTempReadingUtc, nowUtc))
             {
+                _workerCpuTempUnavailable = _workerBackedCpuTempOverrideEnabled;
                 return false;
             }
 
-            _cachedCpuTemp = _lastWorkerCpuTempReading;
-            _lastCpuTempReading = _lastWorkerCpuTempReading;
+            _workerCpuTempUnavailable = false;
+            _cachedCpuTemp = _workerBackedCpuTempOverrideEnabled
+                ? _lastWorkerCpuTempReading
+                : Math.Max(_cachedCpuTemp, _lastWorkerCpuTempReading);
+            _lastCpuTempReading = _cachedCpuTemp;
 
             if (!_workerCpuTempReuseLogged)
             {
                 var ageSeconds = (nowUtc - _lastWorkerCpuTempReadingUtc).TotalSeconds;
-                _logging?.Warn($"[WmiBiosMonitor] CPU temp source override for '{_systemModel}' kept last good worker reading ({_lastWorkerCpuTempReading:F1}°C, age={ageSeconds:F0}s) because {reason}; rejecting WMI/ACPI fallback authority");
+                _logging?.Warn($"[WmiBiosMonitor] 复用最近的 worker CPU 温度（{_lastWorkerCpuTempReading:F1}°C，{ageSeconds:F0} 秒前）：{reason}");
                 _workerCpuTempReuseLogged = true;
             }
 
-            SetCpuTemperatureAuthority("LHM Worker Override", $"Using last good worker CPU temperature because {reason}");
+            SetCpuTemperatureAuthority(GetCpuFallbackAuthoritySource(_workerBackedCpuTempOverrideEnabled), $"复用最近的 worker CPU 温度：{reason}");
             return true;
         }
 
@@ -1513,22 +1491,48 @@ namespace OmenCore.Hardware
             return Math.Min(cooldown, CpuFallbackReadMaxCooldownSeconds);
         }
 
+        internal static int CalculateEffectiveFallbackCooldownSeconds(int consecutiveTimeouts) =>
+            consecutiveTimeouts < CpuFallbackConsecutiveTimeoutsBeforeCooldown
+                ? 0
+                : CalculateCpuFallbackReadCooldownSeconds(consecutiveTimeouts - CpuFallbackConsecutiveTimeoutsBeforeCooldown + 1);
+
+        private static string GetBaseBoardProduct()
+        {
+            try
+            {
+                using var bios = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+                return bios?.GetValue("BaseBoardProduct") as string ?? string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WmiBiosMonitor] 读取主板型号失败: {ex}");
+                return string.Empty;
+            }
+        }
+
+        internal static bool ShouldPreferWorkerCpuTempForHardware(string model, string? baseBoardProduct) =>
+            ShouldPreferWorkerCpuTemp(model) || baseBoardProduct?.Contains("88FE", StringComparison.OrdinalIgnoreCase) == true;
+
         private static string GetSystemModel()
         {
             try
             {
                 using var searcher = new System.Management.ManagementObjectSearcher("SELECT Model FROM Win32_ComputerSystem");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                string? selectedModel = null;
+                foreach (var obj in results)
                 {
                     using (obj)
                     {
+                        if (selectedModel != null) continue;
                         var model = obj["Model"]?.ToString();
                         if (!string.IsNullOrWhiteSpace(model))
                         {
-                            return model.Trim();
+                            selectedModel = model.Trim();
                         }
                     }
                 }
+                return selectedModel ?? string.Empty;
             }
             catch (Exception)
             {
@@ -1556,8 +1560,10 @@ namespace OmenCore.Hardware
                    model.Contains("8E35", StringComparison.OrdinalIgnoreCase) ||
                    // Discord report 2026-03-26: OMEN 17-ck1xxx random CPU temp drop to 40°C
                    // Same WMI sensor arbitration issue as ck2xxx/xd0xxx — prefer worker-backed temp.
+                   model.Contains("17-ck0", StringComparison.OrdinalIgnoreCase) ||
                    model.Contains("17-ck1", StringComparison.OrdinalIgnoreCase) ||
                    model.Contains("17-ck2", StringComparison.OrdinalIgnoreCase) ||
+                   model.Contains("88FE", StringComparison.OrdinalIgnoreCase) ||
                    // GitHub #274: OMEN 15-en1xxx (88D2, BIOS F.30) answers 39 on all four WMI temperature indices.
                    // Each time the worker read hiccuped, authority fell back to that stuck value, and thermal
                    // protection read ~44 C for the last three minutes before a Windows thermal shutdown.
@@ -2225,16 +2231,22 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                ulong? totalBytes = null;
+                foreach (var obj in results)
                 {
                     using (obj)
                     {
-                        if (obj["TotalPhysicalMemory"] is ulong bytes)
+                        if (totalBytes == null && obj["TotalPhysicalMemory"] is ulong bytes)
                         {
-                            _cachedTotalPhysicalMemoryGB = bytes / (1024.0 * 1024 * 1024);
-                            return _cachedTotalPhysicalMemoryGB.Value;
+                            totalBytes = bytes;
                         }
                     }
+                }
+                if (totalBytes is ulong total)
+                {
+                    _cachedTotalPhysicalMemoryGB = total / (1024.0 * 1024 * 1024);
+                    return _cachedTotalPhysicalMemoryGB.Value;
                 }
             }
             catch
@@ -2250,17 +2262,21 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT FreePhysicalMemory FROM Win32_OperatingSystem");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                ulong? freeMemoryKb = null;
+                foreach (var obj in results)
                 {
                     using (obj)
                     {
-                        if (obj["FreePhysicalMemory"] is ulong freeKb)
+                        if (freeMemoryKb == null && obj["FreePhysicalMemory"] is ulong freeKb)
                         {
-                            double totalGb = GetTotalPhysicalMemoryGB();
-                            double freeGb = freeKb / (1024.0 * 1024);
-                            return totalGb - freeGb;
+                            freeMemoryKb = freeKb;
                         }
                     }
+                }
+                if (freeMemoryKb is ulong free)
+                {
+                    return GetTotalPhysicalMemoryGB() - free / (1024.0 * 1024);
                 }
             }
             catch
@@ -2283,31 +2299,26 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT EstimatedChargeRemaining FROM Win32_Battery");
-                var results = searcher.Get();
+                using var results = searcher.Get();
                 bool foundBattery = false;
+                ushort? batteryCharge = null;
                 
                 foreach (var obj in results)
                 {
-                    foundBattery = true;
-                    if (obj["EstimatedChargeRemaining"] is ushort charge)
+                    using (obj)
                     {
-                        _cachedBatteryChargePercent = charge;
-                        if (charge == 0 && IsOnAcPower())
+                        foundBattery = true;
+                        if (batteryCharge == null && obj["EstimatedChargeRemaining"] is ushort charge)
                         {
-                            _consecutiveZeroBatteryReads++;
-                            if (_consecutiveZeroBatteryReads >= MaxZeroBatteryReadsBeforeDisable)
-                            {
-                                _batteryMonitoringDisabled = true;
-                                _logging?.Warn("[WmiBiosMonitor] Dead battery detected (0% on AC for 3+ reads) — disabling battery WMI queries to prevent EC timeouts");
-                                return _cachedBatteryChargePercent;
-                            }
+                            batteryCharge = charge;
                         }
-                        else
-                        {
-                            _consecutiveZeroBatteryReads = 0;
-                        }
-                        return charge;
                     }
+                }
+
+                if (batteryCharge is ushort selectedCharge)
+                {
+                    UpdateBatteryCharge(selectedCharge);
+                    return selectedCharge;
                 }
                 
                 if (!foundBattery)
@@ -2331,6 +2342,17 @@ namespace OmenCore.Hardware
             }
             return _cachedBatteryChargePercent >= 0 ? _cachedBatteryChargePercent : 100;
         }
+
+        private void UpdateBatteryCharge(ushort charge)
+        {
+            _cachedBatteryChargePercent = charge;
+            _consecutiveZeroBatteryReads = charge == 0 && IsOnAcPower() ? _consecutiveZeroBatteryReads + 1 : 0;
+            if (_consecutiveZeroBatteryReads >= MaxZeroBatteryReadsBeforeDisable)
+            {
+                _batteryMonitoringDisabled = true;
+                _logging?.Warn("[WmiBiosMonitor] 电池接通交流电时连续报告 0%，已停止电池 WMI 查询");
+            }
+        }
         
         private bool IsOnAcPower()
         {
@@ -2351,14 +2373,20 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT BatteryStatus FROM Win32_Battery");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                bool? isOnAcPower = null;
+                foreach (var obj in results)
                 {
-                    // BatteryStatus: 1=Discharging, 2=AC Power, 3-9 various charging states
-                    if (obj["BatteryStatus"] is ushort status)
+                    using (obj)
                     {
-                        return status >= 2; // 2+ means on AC power or charging
+                        // BatteryStatus: 1=Discharging, 2=AC Power, 3-9 various charging states
+                        if (isOnAcPower == null && obj["BatteryStatus"] is ushort status)
+                        {
+                            isOnAcPower = status >= 2;
+                        }
                     }
                 }
+                return isOnAcPower ?? true;
             }
             catch (Exception ex)
             {
@@ -2387,12 +2415,21 @@ namespace OmenCore.Hardware
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     @"root\Microsoft\Windows\Storage",
                     "SELECT Temperature FROM MSFT_StorageReliabilityCounter");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                uint? temperature = null;
+                foreach (var obj in results)
                 {
-                    if (obj["Temperature"] is uint temp && temp > 0 && temp < 100)
+                    using (obj)
                     {
-                        return temp;
+                        if (temperature == null && obj["Temperature"] is uint temp && temp > 0 && temp < 100)
+                        {
+                            temperature = temp;
+                        }
                     }
+                }
+                if (temperature is uint selectedTemp)
+                {
+                    return selectedTemp;
                 }
             }
             catch
@@ -2415,14 +2452,19 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT DischargeRate FROM Win32_Battery");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                uint? dischargeRate = null;
+                foreach (var obj in results)
                 {
-                    if (obj["DischargeRate"] is uint rate && rate > 0 && rate < 500000)
+                    using (obj)
                     {
-                        // DischargeRate is in milliwatts
-                        return rate / 1000.0;
+                        if (dischargeRate == null && obj["DischargeRate"] is uint rate && rate > 0 && rate < 500000)
+                        {
+                            dischargeRate = rate;
+                        }
                     }
                 }
+                return dischargeRate.GetValueOrDefault() / 1000.0;
             }
             catch (Exception ex)
             {
@@ -2509,21 +2551,18 @@ namespace OmenCore.Hardware
                 "SELECT CurrentTemperature, InstanceName FROM MSAcpi_ThermalZoneTemperature");
 
             var zones = new List<AcpiZoneReading>();
-            foreach (System.Management.ManagementObject obj in searcher.Get())
+            using var results = searcher.Get();
+            foreach (System.Management.ManagementObject obj in results)
             {
-                if (obj["CurrentTemperature"] is uint rawTemp && rawTemp > 0)
+                using (obj)
                 {
+                    if (obj["CurrentTemperature"] is not uint rawTemp || rawTemp == 0) continue;
                     // Convert from tenths of Kelvin to Celsius
                     // Round to 1 decimal to avoid IEEE 754 float noise (e.g. 97.05000000000001)
                     double tempC = Math.Round((rawTemp / 10.0) - 273.15, 1);
-
-                    if (tempC > 0 && tempC < 110)
+                    if (tempC > 0 && tempC < 110 && obj["InstanceName"]?.ToString() is { Length: > 0 } instanceName)
                     {
-                        var instanceName = obj["InstanceName"]?.ToString();
-                        if (!string.IsNullOrEmpty(instanceName))
-                        {
-                            zones.Add(new AcpiZoneReading(instanceName, tempC));
-                        }
+                        zones.Add(new AcpiZoneReading(instanceName, tempC));
                     }
                 }
             }
@@ -2781,13 +2820,19 @@ namespace OmenCore.Hardware
             {
                 using var searcher = new System.Management.ManagementObjectSearcher(
                     "SELECT CurrentClockSpeed FROM Win32_Processor");
-                foreach (var obj in searcher.Get())
+                using var results = searcher.Get();
+                uint selectedClock = 0;
+                foreach (var obj in results)
                 {
-                    if (obj["CurrentClockSpeed"] is uint clockMhz && clockMhz > 0)
+                    using (obj)
                     {
-                        return clockMhz;
+                        if (selectedClock == 0 && obj["CurrentClockSpeed"] is uint clockMhz)
+                        {
+                            selectedClock = clockMhz;
+                        }
                     }
                 }
+                return selectedClock;
             }
             catch
             {
@@ -2801,7 +2846,10 @@ namespace OmenCore.Hardware
             if (_disposed) return;
             _disposed = true;
             _updateGate.Dispose();
-            _wmiBios.Dispose();
+            if (_ownsWmiBios)
+            {
+                _wmiBios.Dispose();
+            }
             _cpuPerfCounter?.Dispose();
             _tempFallbackMonitor?.Dispose();
         }
